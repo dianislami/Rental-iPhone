@@ -68,9 +68,32 @@ export function formatRupiah(amount: number): string {
 
 export function getColorHex(colorName: string): string {
   const lower = (colorName || "").toLowerCase();
+  if (lower.includes("cosmic orange") || lower.includes("coral") || lower.includes("orange"))
+    return "#E86C4A";
+  if (lower.includes("burgundy")) return "#6B1D2F";
+  if (lower.includes("glacier")) return "#D6E6F2";
+  if (lower.includes("sierra blue")) return "#9BB5CE";
+  if (lower.includes("pacific blue")) return "#2D4E68";
+  if (lower.includes("deep blue")) return "#1D3557";
+  if (lower.includes("midnight green") || lower.includes("alpine green"))
+    return "#4E5851";
+  if (lower.includes("teal")) return "#4C8C8A";
+  if (lower.includes("deep purple")) return "#594F63";
+  if (lower.includes("purple") || lower.includes("ungu")) return "#B8AFE6";
+  if (lower.includes("starlight")) return "#F0ECE1";
+  if (lower.includes("graphite") || lower.includes("space gray"))
+    return "#535150";
+  if (lower.includes("space black") || lower.includes("midnight") || lower.includes("black") || lower.includes("hitam"))
+    return "#2B2B2D";
   if (lower.includes("desert") || lower.includes("gold") || lower.includes("emas"))
-    return "#C5B49E";
-  if (lower.includes("natural") || lower.includes("titanium") && !lower.includes("blue") && !lower.includes("black") && !lower.includes("white"))
+    return "#D4AF37";
+  if (
+    lower.includes("natural") ||
+    (lower.includes("titanium") &&
+      !lower.includes("blue") &&
+      !lower.includes("black") &&
+      !lower.includes("white"))
+  )
     return "#9A968E";
   if (lower.includes("blue") && lower.includes("titanium")) return "#475361";
   if (
@@ -79,7 +102,6 @@ export function getColorHex(colorName: string): string {
     lower.includes("biru")
   )
     return "#0071E3";
-  if (lower.includes("purple") || lower.includes("ungu")) return "#594F63";
   if (
     lower.includes("white") ||
     lower.includes("silver") ||
@@ -87,15 +109,14 @@ export function getColorHex(colorName: string): string {
     lower.includes("perak")
   )
     return "#EBECE7";
-  if (lower.includes("pink") || lower.includes("rose") || lower.includes("merah muda"))
-    return "#E8A5B8";
-  if (lower.includes("red") || lower.includes("merah")) return "#D92D20";
   if (
-    lower.includes("green") ||
-    lower.includes("teal") ||
-    lower.includes("hijau")
+    lower.includes("pink") ||
+    lower.includes("rose") ||
+    lower.includes("merah muda")
   )
-    return "#689B9A";
+    return "#F4B6C2";
+  if (lower.includes("red") || lower.includes("merah")) return "#D92D20";
+  if (lower.includes("green") || lower.includes("hijau")) return "#68A377";
   if (lower.includes("yellow") || lower.includes("kuning")) return "#FACC15";
   return "#323130";
 }

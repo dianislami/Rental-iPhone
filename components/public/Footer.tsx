@@ -88,7 +88,7 @@ export function Footer() {
             </h3>
             {fleetUnits.length === 0 ? (
               <p className="text-[12px] text-[#86868B]">
-                Memuat armada iPhone...
+                Memuat daftar unit iPhone...
               </p>
             ) : (
               <ul className="space-y-2.5 text-[12px] text-[#6E6E73]">

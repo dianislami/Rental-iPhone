@@ -13,6 +13,10 @@ import { createClient } from "@/lib/supabase/client";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { BackButton } from "@/components/public/BackButton";
 import {
+  ConfirmActionModal,
+  NotificationPopup,
+} from "@/components/ui/ConfirmModal";
+import {
   AlertTriangleIcon,
   LockIcon,
   MapPinIcon,
@@ -68,9 +72,9 @@ interface ProductCatalogPayload {
 
 const USIA_OPTIONS = [
   "< 18 Tahun",
-  "18 – 24 Tahun",
-  "25 – 34 Tahun",
-  "35 – 44 Tahun",
+  "18 - 24 Tahun",
+  "25 - 34 Tahun",
+  "35 - 44 Tahun",
   "45+ Tahun",
 ];
 
@@ -178,6 +182,9 @@ function LiveChatContent() {
   // Survey States
   const [surveyCompleted, setSurveyCompleted] = useState(false);
   const [submittingSurvey, setSubmittingSurvey] = useState(false);
+  const [confirmSurveyOpen, setConfirmSurveyOpen] = useState(false);
+  const [confirmSwitchAnonOpen, setConfirmSwitchAnonOpen] = useState(false);
+  const [switchingAnon, setSwitchingAnon] = useState(false);
 
   const [rentangUsia, setRentangUsia] = useState("");
   const [jenisKelamin, setJenisKelamin] = useState("");
@@ -509,17 +516,25 @@ function LiveChatContent() {
   }, [messages.length, surveyCompleted, scrollToBottom]);
 
   // Handle logout if admin session conflicted with anonymous visitor
-  async function handleSwitchToAnonymous() {
+  function handleSwitchToAnonymous() {
+    setConfirmSwitchAnonOpen(true);
+  }
+
+  async function executeSwitchToAnonymous() {
+    setSwitchingAnon(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
       await initAnonymousChat();
     } catch {
       setErrorMsg("Gagal beralih ke sesi pengunjung anonim.");
+    } finally {
+      setSwitchingAnon(false);
+      setConfirmSwitchAnonOpen(false);
     }
   }
 
-  // Handle Survey Submission
-  async function handleSurveySubmit(e: React.FormEvent) {
+  // Handle Survey Submission (Step 1: Validate & Open Confirmation Modal)
+  function handleSurveySubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!conversation?.id) return;
 
@@ -534,6 +549,13 @@ function LiveChatContent() {
       setErrorMsg("Mohon lengkapi seluruh 6 pertanyaan survei wajib di bawah.");
       return;
     }
+
+    setErrorMsg(null);
+    setConfirmSurveyOpen(true);
+  }
+
+  async function executeSurveySubmit() {
+    if (!conversation?.id) return;
 
     setSubmittingSurvey(true);
     setErrorMsg(null);
@@ -576,6 +598,7 @@ function LiveChatContent() {
       setErrorMsg("Terjadi kesalahan jaringan saat mengirim survei.");
     } finally {
       setSubmittingSurvey(false);
+      setConfirmSurveyOpen(false);
     }
   }
 
@@ -637,22 +660,12 @@ function LiveChatContent() {
           </>
         )}
 
-        {/* ERROR / ALERT BANNER */}
-        {errorMsg && (
-          <div className="mb-6 rounded-2xl bg-red-50 border border-red-200 px-5 py-3.5 text-[13px] text-red-700 flex items-center justify-between gap-4">
-            <span className="inline-flex items-center gap-2">
-              <AlertTriangleIcon className="h-4 w-4 shrink-0" />
-              {errorMsg}
-            </span>
-            <button
-              type="button"
-              onClick={() => setErrorMsg(null)}
-              className="text-xs font-bold underline"
-            >
-              Tutup
-            </button>
-          </div>
-        )}
+        {/* FLOATING NOTIFICATION / ERROR POPUP */}
+        <NotificationPopup
+          message={errorMsg}
+          type="error"
+          onClose={() => setErrorMsg(null)}
+        />
 
         {/* LOADING STATE */}
         {initializing ? (
@@ -1189,6 +1202,27 @@ function LiveChatContent() {
             )}
           </div>
         )}
+
+        <ConfirmActionModal
+          open={confirmSurveyOpen}
+          title="Konfirmasi Kirim Survei Pengunjung"
+          description="Apakah data survei singkat yang Anda pilih sudah sesuai? Setelah dikonfirmasi, ruang Live Chat akan langsung terbuka."
+          confirmText="Ya, Mulai Live Chat"
+          loading={submittingSurvey}
+          onConfirm={executeSurveySubmit}
+          onCancel={() => setConfirmSurveyOpen(false)}
+        />
+
+        <ConfirmActionModal
+          open={confirmSwitchAnonOpen}
+          variant="logout"
+          title="Konfirmasi Beralih ke Sesi Pengunjung"
+          description="Sesi akun Admin di browser ini akan dikeluarkan agar Anda dapat menggunakan fitur Live Chat sebagai pengunjung anonim. Lanjutkan?"
+          confirmText="Ya, Beralih Sesi"
+          loading={switchingAnon}
+          onConfirm={executeSwitchToAnonymous}
+          onCancel={() => setConfirmSwitchAnonOpen(false)}
+        />
       </div>
     </div>
   );

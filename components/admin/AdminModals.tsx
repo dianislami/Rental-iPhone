@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
+import { ConfirmActionModal } from "@/components/ui/ConfirmModal";
 import {
   AlertTriangleIcon,
   BatteryIcon,
@@ -11,6 +12,7 @@ import {
   CheckIcon,
   ClipboardListIcon,
   CoffeeIcon,
+  EditIcon,
   EyeIcon,
   MapPinIcon,
   PackageIcon,
@@ -54,6 +56,7 @@ export function BranchModal({
   const [kota, setKota] = useState("");
   const [alamat, setAlamat] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,19 +64,24 @@ export function BranchModal({
       setNamaCabang(initialBranch?.nama_cabang || "");
       setKota(initialBranch?.kota || "");
       setAlamat(initialBranch?.alamat || "");
+      setConfirmSaveOpen(false);
       setError(null);
     }
   }, [open, initialBranch]);
 
   if (!open) return null;
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!namaCabang.trim() || !kota.trim()) {
       setError("Nama cabang dan kota wajib diisi.");
       return;
     }
+    setError(null);
+    setConfirmSaveOpen(true);
+  }
 
+  async function executeSaveBranch() {
     setSaving(true);
     setError(null);
 
@@ -96,13 +104,16 @@ export function BranchModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan data cabang.");
+        setConfirmSaveOpen(false);
         return;
       }
 
+      setConfirmSaveOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan cabang.");
+      setConfirmSaveOpen(false);
     } finally {
       setSaving(false);
     }
@@ -111,7 +122,7 @@ export function BranchModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-3 sm:p-5 overflow-hidden">
       <form
-        onSubmit={handleSubmit}
+        onSubmit={handleFormSubmit}
         className="relative w-full max-w-xl max-h-[88vh] flex flex-col rounded-[28px] bg-white shadow-[0_24px_64px_rgba(0,0,0,0.18)] border border-[#D2D2D7]/70 overflow-hidden"
       >
         {/* FIXED HEADER */}
@@ -151,7 +162,7 @@ export function BranchModal({
           <div>
             <p className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-widest text-[#0071E3] mb-3">
               <BuildingIcon className="h-3.5 w-3.5" />
-              <span>1. INFORMASI CABANG &amp; LOKASI (DATABASE BRANCHES)</span>
+              <span>1. INFORMASI CABANG &amp; LOKASI</span>
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -225,6 +236,20 @@ export function BranchModal({
           </button>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={confirmSaveOpen}
+        title={
+          initialBranch
+            ? "Konfirmasi Perubahan Data Cabang"
+            : "Konfirmasi Tambah Cabang Baru"
+        }
+        description={`Apakah Anda yakin ingin menyimpan data cabang "${namaCabang}" (${kota}) ke dalam database?`}
+        confirmText={initialBranch ? "Ya, Perbarui Cabang" : "Ya, Simpan Cabang"}
+        loading={saving}
+        onConfirm={executeSaveBranch}
+        onCancel={() => setConfirmSaveOpen(false)}
+      />
     </div>
   );
 }
@@ -254,29 +279,73 @@ interface IphoneUnitModalProps {
   onSaved: () => void;
 }
 
-const POPULAR_MODELS = [
-  "iPhone 16 Pro Max",
-  "iPhone 16 Pro",
-  "iPhone 16",
-  "iPhone 15 Pro Max",
-  "iPhone 15 Pro",
-  "iPhone 15",
-  "iPhone 14 Pro Max",
-  "iPhone 14 Pro",
-  "iPhone 13 Pro Max",
-];
+export interface IphoneModelSpec {
+  model: string;
+  storages: string[];
+  colors: string[];
+}
 
-const STORAGE_OPTIONS = ["128GB", "256GB", "512GB", "1TB"];
-
-const COLOR_PRESETS = [
-  { name: "Desert Titanium", hex: "#C5B49E" },
-  { name: "Natural Titanium", hex: "#9A968E" },
-  { name: "White Titanium", hex: "#EBECE7" },
-  { name: "Black Titanium", hex: "#323130" },
-  { name: "Blue Titanium", hex: "#475361" },
-  { name: "Ultramarine", hex: "#0071E3" },
-  { name: "Gold", hex: "#D4AF37" },
-  { name: "Space Black", hex: "#2B2B2D" },
+export const IPHONE_MODEL_SPECS: IphoneModelSpec[] = [
+  {
+    model: "iPhone XR",
+    storages: ["64 GB", "128 GB", "256 GB"],
+    colors: ["Black", "White", "Blue", "Yellow", "Coral", "Red"],
+  },
+  {
+    model: "iPhone 11",
+    storages: ["64 GB", "128 GB", "256 GB"],
+    colors: ["Black", "Green", "Yellow", "Purple", "Red", "White"],
+  },
+  {
+    model: "iPhone 11 Pro",
+    storages: ["64 GB", "256 GB", "512 GB"],
+    colors: ["Silver", "Space Gray", "Gold", "Midnight Green"],
+  },
+  {
+    model: "iPhone 13",
+    storages: ["128 GB", "256 GB", "512 GB"],
+    colors: ["Red", "Starlight", "Midnight", "Blue", "Pink", "Green"],
+  },
+  {
+    model: "iPhone 12 Pro",
+    storages: ["128 GB", "256 GB", "512 GB"],
+    colors: ["Silver", "Graphite", "Gold", "Pacific Blue"],
+  },
+  {
+    model: "iPhone 13 Pro",
+    storages: ["128 GB", "256 GB", "512 GB", "1 TB"],
+    colors: ["Graphite", "Gold", "Silver", "Sierra Blue", "Alpine Green"],
+  },
+  {
+    model: "iPhone 13 Pro Max",
+    storages: ["128 GB", "256 GB", "512 GB", "1 TB"],
+    colors: ["Graphite", "Gold", "Silver", "Sierra Blue", "Alpine Green"],
+  },
+  {
+    model: "iPhone 14 Pro Max",
+    storages: ["128 GB", "256 GB", "512 GB", "1 TB"],
+    colors: ["Space Black", "Silver", "Gold", "Deep Purple"],
+  },
+  {
+    model: "iPhone 15",
+    storages: ["128 GB", "256 GB", "512 GB"],
+    colors: ["Black", "Blue", "Green", "Yellow", "Pink"],
+  },
+  {
+    model: "iPhone 16",
+    storages: ["128 GB", "256 GB", "512 GB"],
+    colors: ["Black", "White", "Pink", "Teal", "Ultramarine"],
+  },
+  {
+    model: "iPhone 17 Pro",
+    storages: ["256 GB", "512 GB", "1 TB"],
+    colors: ["Silver", "Cosmic Orange", "Deep Blue"],
+  },
+  {
+    model: "iPhone 18 Pro Max",
+    storages: ["256 GB", "512 GB", "1 TB", "2 TB"],
+    colors: ["Black", "Silver", "Glacier", "Burgundy"],
+  },
 ];
 
 export function IphoneUnitModal({
@@ -290,9 +359,9 @@ export function IphoneUnitModal({
 }: IphoneUnitModalProps) {
   const [branchId, setBranchId] = useState("");
   const [namaUnit, setNamaUnit] = useState("");
-  const [tipe, setTipe] = useState("iPhone 16 Pro");
-  const [storage, setStorage] = useState("256GB");
-  const [warna, setWarna] = useState("Desert Titanium");
+  const [tipe, setTipe] = useState("iPhone 16");
+  const [storage, setStorage] = useState("128 GB");
+  const [warna, setWarna] = useState("Ultramarine");
   const [batteryHealth, setBatteryHealth] = useState("100%");
   const [status, setStatus] = useState<"aktif" | "perawatan" | "nonaktif">(
     "aktif"
@@ -306,6 +375,9 @@ export function IphoneUnitModal({
 
   // Price variants state
   const [unitVariants, setUnitVariants] = useState<DraftVariant[]>([]);
+  const [editingVariantIdx, setEditingVariantIdx] = useState<number | null>(
+    null
+  );
   const [newVarName, setNewVarName] = useState("1 Hari (24 Jam)");
   const [newVarHarga, setNewVarHarga] = useState("210000");
   const [newVarPromo, setNewVarPromo] = useState("");
@@ -315,11 +387,20 @@ export function IphoneUnitModal({
   const [newVarDesc, setNewVarDesc] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const [confirmSaveUnitOpen, setConfirmSaveUnitOpen] = useState(false);
+  const [confirmSaveVariantOpen, setConfirmSaveVariantOpen] = useState(false);
+  const [confirmDeleteVariantIdx, setConfirmDeleteVariantIdx] = useState<
+    number | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConfirmSaveUnitOpen(false);
+    setConfirmSaveVariantOpen(false);
+    setConfirmDeleteVariantIdx(null);
+    setEditingVariantIdx(null);
 
     if (initialUnit) {
       setBranchId(initialUnit.branch_id);
@@ -352,18 +433,25 @@ export function IphoneUnitModal({
       setUnitVariants(filtered);
     } else {
       const firstBranch = defaultBranchId || branches[0]?.id || "";
+      const defaultSpec =
+        IPHONE_MODEL_SPECS.find((s) => s.model === "iPhone 16") ||
+        IPHONE_MODEL_SPECS[0];
+      const defModel = defaultSpec.model;
+      const defStorage = defaultSpec.storages[0];
+      const defColor = defaultSpec.colors[0];
+
       setBranchId(firstBranch);
-      setTipe("iPhone 16 Pro");
-      setStorage("256GB");
-      setWarna("Desert Titanium");
-      setNamaUnit("iPhone 16 Pro 256GB Desert Titanium");
+      setTipe(defModel);
+      setStorage(defStorage);
+      setWarna(defColor);
+      setNamaUnit(defModel);
       setBatteryHealth("100%");
       setStatus("aktif");
       setDisplayOrder(0);
       setImageUrl("");
       setUploadedFileName("");
       setDeskripsi(
-        "Unit resmi Grade-A terkalibrasi, kamera jernih 4K, dan bebas akun iCloud."
+        "Unit resmi Grade-A terawat, kamera jernih 4K, dan bebas akun iCloud."
       );
       setUnitVariants([
         {
@@ -372,7 +460,7 @@ export function IphoneUnitModal({
           harga_promo: "",
           promo_start: "",
           promo_end: "",
-          badge: "Paling Populer",
+          badge: "",
           promo_description: "Sewa 24 Jam Penuh",
           is_active: true,
         },
@@ -380,16 +468,121 @@ export function IphoneUnitModal({
     }
   }, [open, initialUnit, branches, defaultBranchId, existingVariants]);
 
+  // Dependent Storage & Color options based on selected Model / Tipe iPhone
+  const activeModelSpec = useMemo(() => {
+    return (
+      IPHONE_MODEL_SPECS.find(
+        (s) => s.model.toLowerCase() === tipe.trim().toLowerCase()
+      ) || null
+    );
+  }, [tipe]);
+
+  const modelDropdownOptions = useMemo(() => {
+    const list = IPHONE_MODEL_SPECS.map((s) => ({
+      value: s.model,
+      label: s.model,
+      sublabel: `${s.storages.join(", ")} • ${s.colors.length} Pilihan Warna`,
+    }));
+    if (
+      tipe &&
+      !list.some((item) => item.value.toLowerCase() === tipe.toLowerCase())
+    ) {
+      list.unshift({
+        value: tipe,
+        label: tipe,
+        sublabel: "Tipe Terdaftar di Database",
+      });
+    }
+    return list;
+  }, [tipe]);
+
+  const storageDropdownOptions = useMemo(() => {
+    const baseStorages = activeModelSpec
+      ? activeModelSpec.storages
+      : ["64 GB", "128 GB", "256 GB", "512 GB", "1 TB", "2 TB"];
+    const opts = baseStorages.map((st) => ({
+      value: st,
+      label: st,
+    }));
+    if (
+      storage &&
+      !opts.some(
+        (o) =>
+          o.value.replace(/\s+/g, "").toUpperCase() ===
+          storage.replace(/\s+/g, "").toUpperCase()
+      )
+    ) {
+      opts.unshift({ value: storage, label: storage });
+    }
+    return opts;
+  }, [activeModelSpec, storage]);
+
+  const colorDropdownOptions = useMemo(() => {
+    const baseColors = activeModelSpec
+      ? activeModelSpec.colors
+      : [
+          "Black",
+          "White",
+          "Silver",
+          "Gold",
+          "Graphite",
+          "Blue",
+          "Sierra Blue",
+          "Deep Purple",
+          "Ultramarine",
+        ];
+    const opts = baseColors.map((c) => ({
+      value: c,
+      label: c,
+      colorHex: getColorHex(c),
+    }));
+    if (
+      warna &&
+      !opts.some((o) => o.value.toLowerCase() === warna.toLowerCase())
+    ) {
+      opts.unshift({
+        value: warna,
+        label: warna,
+        colorHex: getColorHex(warna),
+      });
+    }
+    return opts;
+  }, [activeModelSpec, warna]);
+
   if (!open) return null;
 
-  function handleAutoLabel(
-    nextTipe: string,
-    nextStorage: string,
-    nextWarna: string
-  ) {
+  function handleAutoLabel(nextTipe: string) {
     if (!initialUnit) {
-      setNamaUnit(`${nextTipe} ${nextStorage} ${nextWarna}`.trim());
+      setNamaUnit(nextTipe.trim());
     }
+  }
+
+  function handleModelSelect(newModel: string) {
+    setTipe(newModel);
+    const matched = IPHONE_MODEL_SPECS.find(
+      (s) => s.model.toLowerCase() === newModel.toLowerCase()
+    );
+    let nextStorage = storage;
+    let nextWarna = warna;
+
+    if (matched) {
+      const hasStorage = matched.storages.some(
+        (st) =>
+          st.replace(/\s+/g, "").toUpperCase() ===
+          storage.replace(/\s+/g, "").toUpperCase()
+      );
+      nextStorage = hasStorage ? storage : matched.storages[0];
+
+      const hasColor = matched.colors.some(
+        (c) => c.toLowerCase() === warna.toLowerCase()
+      );
+      nextWarna = hasColor ? warna : matched.colors[0];
+
+      setStorage(nextStorage);
+      setWarna(nextWarna);
+    }
+
+    handleAutoLabel(newModel);
   }
 
   function handleImageFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -467,7 +660,83 @@ export function IphoneUnitModal({
     reader.readAsDataURL(file);
   }
 
-  async function handleAddVariantDraft() {
+  // Helper to compute automatic discount badge or respect manual badge override
+  function resolveVariantBadge(
+    hargaNum: number,
+    promoNum: number | null,
+    manualInput: string
+  ): string {
+    const hasDiscount =
+      promoNum !== null &&
+      Number.isFinite(promoNum) &&
+      promoNum > 0 &&
+      promoNum < hargaNum;
+    const discountPct = hasDiscount
+      ? Math.round(((hargaNum - promoNum!) / hargaNum) * 100)
+      : 0;
+    const autoBadge =
+      hasDiscount && discountPct > 0 ? `Diskon ${discountPct}%` : "";
+
+    const trimmed = manualInput.trim();
+    if (!trimmed) {
+      return autoBadge;
+    }
+
+    // If the user previously had an auto-generated "Diskon X%" badge and removed the discount, clear it
+    if (/^diskon\s+\d+%$/i.test(trimmed) && !hasDiscount) {
+      return "";
+    }
+
+    return trimmed;
+  }
+
+  const liveAutoDiscountBadge = (() => {
+    const h = Number(newVarHarga);
+    const p = newVarPromo.trim() ? Number(newVarPromo) : null;
+    if (
+      Number.isFinite(h) &&
+      h > 0 &&
+      p !== null &&
+      Number.isFinite(p) &&
+      p > 0 &&
+      p < h
+    ) {
+      const pct = Math.round(((h - p) / h) * 100);
+      if (pct > 0) return `Diskon ${pct}%`;
+    }
+    return "";
+  })();
+
+  function resetVariantForm() {
+    setEditingVariantIdx(null);
+    setNewVarName("");
+    setNewVarHarga("");
+    setNewVarPromo("");
+    setNewVarStart("");
+    setNewVarEnd("");
+    setNewVarBadge("");
+    setNewVarDesc("");
+  }
+
+  function handleStartEditVariant(idx: number) {
+    const target = unitVariants[idx];
+    if (!target) return;
+    setEditingVariantIdx(idx);
+    setNewVarName(target.nama_varian);
+    setNewVarHarga(target.harga);
+    setNewVarPromo(target.harga_promo || "");
+    setNewVarStart(target.promo_start || "");
+    setNewVarEnd(target.promo_end || "");
+    // If the existing badge is the automatic "Diskon X%", keep manual input empty so it auto-adjusts unless user types a custom badge
+    const isAutoDiscountBadge = /^diskon\s+\d+%$/i.test(
+      (target.badge || "").trim()
+    );
+    setNewVarBadge(isAutoDiscountBadge ? "" : target.badge || "");
+    setNewVarDesc(target.promo_description || "");
+    setError(null);
+  }
+
+  function handleRequestSaveVariant() {
     const parsedHarga = Number(newVarHarga);
     if (!newVarName.trim() || !Number.isFinite(parsedHarga) || parsedHarga <= 0) {
       setError("Nama varian dan harga normal (> 0) wajib diisi.");
@@ -476,8 +745,10 @@ export function IphoneUnitModal({
 
     const parsedPromo = newVarPromo.trim() ? Number(newVarPromo) : null;
     if (parsedPromo !== null) {
-      if (parsedPromo <= 0 || parsedPromo > parsedHarga) {
-        setError("Harga promo harus > 0 dan tidak melebihi harga normal.");
+      if (parsedPromo <= 0 || parsedPromo >= parsedHarga) {
+        setError(
+          "Harga promo harus lebih dari 0 dan lebih kecil dari harga normal."
+        );
         return;
       }
       if (!newVarStart || !newVarEnd) {
@@ -489,8 +760,106 @@ export function IphoneUnitModal({
     }
 
     setError(null);
+    setConfirmSaveVariantOpen(true);
+  }
 
+  async function executeSaveVariantDraft() {
+    const parsedHarga = Number(newVarHarga);
+    const parsedPromo = newVarPromo.trim() ? Number(newVarPromo) : null;
+    const finalBadge = resolveVariantBadge(
+      parsedHarga,
+      parsedPromo,
+      newVarBadge
+    );
+
+    setError(null);
+
+    if (editingVariantIdx !== null) {
+      // Updating an existing variant in unitVariants
+      const target = unitVariants[editingVariantIdx];
+      if (!target) {
+        setConfirmSaveVariantOpen(false);
+        return;
+      }
+
+      if (target.id) {
+        setSaving(true);
+        try {
+          const res = await fetch(`/api/price-variants/${target.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              nama_varian: newVarName.trim(),
+              harga: parsedHarga,
+              harga_promo: parsedPromo,
+              promo_start: parsedPromo ? newVarStart : null,
+              promo_end: parsedPromo ? newVarEnd : null,
+              badge: finalBadge || null,
+              promo_description: newVarDesc.trim() || null,
+              is_active: target.is_active,
+            }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            setError(json.message || "Gagal memperbarui varian harga.");
+            setConfirmSaveVariantOpen(false);
+            return;
+          }
+          setUnitVariants((prev) =>
+            prev.map((item, i) =>
+              i === editingVariantIdx
+                ? {
+                    id: json.data.id,
+                    nama_varian: json.data.nama_varian,
+                    harga: String(json.data.harga),
+                    harga_promo: json.data.harga_promo
+                      ? String(json.data.harga_promo)
+                      : "",
+                    promo_start: json.data.promo_start || "",
+                    promo_end: json.data.promo_end || "",
+                    badge: json.data.badge || "",
+                    promo_description: json.data.promo_description || "",
+                    is_active: json.data.is_active,
+                  }
+                : item
+            )
+          );
+          onSaved();
+        } catch {
+          setError("Gagal menghubungi server saat memperbarui varian harga.");
+          setConfirmSaveVariantOpen(false);
+          return;
+        } finally {
+          setSaving(false);
+        }
+      } else {
+        // Update local draft variant
+        setUnitVariants((prev) =>
+          prev.map((item, i) =>
+            i === editingVariantIdx
+              ? {
+                  ...item,
+                  nama_varian: newVarName.trim(),
+                  harga: String(parsedHarga),
+                  harga_promo: parsedPromo ? String(parsedPromo) : "",
+                  promo_start: parsedPromo ? newVarStart : "",
+                  promo_end: parsedPromo ? newVarEnd : "",
+                  badge: finalBadge,
+                  promo_description: newVarDesc.trim(),
+                }
+              : item
+          )
+        );
+      }
+
+      setConfirmSaveVariantOpen(false);
+      resetVariantForm();
+      return;
+    }
+
+    // Adding a new variant
     if (initialUnit?.id) {
+      setSaving(true);
       try {
         const res = await fetch("/api/price-variants", {
           method: "POST",
@@ -502,7 +871,7 @@ export function IphoneUnitModal({
             harga_promo: parsedPromo,
             promo_start: parsedPromo ? newVarStart : null,
             promo_end: parsedPromo ? newVarEnd : null,
-            badge: newVarBadge.trim() || null,
+            badge: finalBadge || null,
             promo_description: newVarDesc.trim() || null,
             is_active: true,
           }),
@@ -510,6 +879,7 @@ export function IphoneUnitModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal menambahkan varian harga.");
+          setConfirmSaveVariantOpen(false);
           return;
         }
         setUnitVariants((prev) => [
@@ -531,7 +901,10 @@ export function IphoneUnitModal({
         onSaved();
       } catch {
         setError("Gagal menghubungi server untuk menambah varian harga.");
+        setConfirmSaveVariantOpen(false);
         return;
+      } finally {
+        setSaving(false);
       }
     } else {
       setUnitVariants((prev) => [
@@ -542,25 +915,32 @@ export function IphoneUnitModal({
           harga_promo: parsedPromo ? String(parsedPromo) : "",
           promo_start: parsedPromo ? newVarStart : "",
           promo_end: parsedPromo ? newVarEnd : "",
-          badge: newVarBadge.trim(),
+          badge: finalBadge,
           promo_description: newVarDesc.trim(),
           is_active: true,
         },
       ]);
     }
 
-    setNewVarName("");
-    setNewVarHarga("");
-    setNewVarPromo("");
-    setNewVarBadge("");
-    setNewVarDesc("");
+    setConfirmSaveVariantOpen(false);
+    resetVariantForm();
   }
 
-  async function handleRemoveVariant(idx: number) {
+  function handleRemoveVariant(idx: number) {
+    setConfirmDeleteVariantIdx(idx);
+  }
+
+  async function executeRemoveVariant() {
+    if (confirmDeleteVariantIdx === null) return;
+    const idx = confirmDeleteVariantIdx;
     const target = unitVariants[idx];
-    if (!target) return;
+    if (!target) {
+      setConfirmDeleteVariantIdx(null);
+      return;
+    }
 
     if (target.id) {
+      setSaving(true);
       try {
         const res = await fetch(`/api/price-variants/${target.id}`, {
           method: "DELETE",
@@ -568,19 +948,24 @@ export function IphoneUnitModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal menghapus varian harga.");
+          setConfirmDeleteVariantIdx(null);
           return;
         }
         onSaved();
       } catch {
         setError("Gagal menghapus varian harga.");
+        setConfirmDeleteVariantIdx(null);
         return;
+      } finally {
+        setSaving(false);
       }
     }
 
     setUnitVariants((prev) => prev.filter((_, i) => i !== idx));
+    setConfirmDeleteVariantIdx(null);
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (
       !branchId ||
@@ -593,7 +978,11 @@ export function IphoneUnitModal({
       setError("Seluruh spesifikasi wajib unit iPhone harus dilengkapi.");
       return;
     }
+    setError(null);
+    setConfirmSaveUnitOpen(true);
+  }
 
+  async function executeSaveUnit() {
     const formattedBh = batteryHealth.trim().includes("%")
       ? batteryHealth.trim()
       : `${batteryHealth.trim()}%`;
@@ -627,6 +1016,7 @@ export function IphoneUnitModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan unit iPhone.");
+        setConfirmSaveUnitOpen(false);
         return;
       }
 
@@ -636,6 +1026,7 @@ export function IphoneUnitModal({
         for (const v of unitVariants) {
           const h = Number(v.harga);
           const hp = v.harga_promo ? Number(v.harga_promo) : null;
+          const computedBadge = resolveVariantBadge(h, hp, v.badge || "");
           if (v.nama_varian.trim() && Number.isFinite(h) && h > 0) {
             await fetch("/api/price-variants", {
               method: "POST",
@@ -647,7 +1038,7 @@ export function IphoneUnitModal({
                 harga_promo: hp,
                 promo_start: hp && v.promo_start ? v.promo_start : null,
                 promo_end: hp && v.promo_end ? v.promo_end : null,
-                badge: v.badge.trim() || null,
+                badge: computedBadge || null,
                 promo_description: v.promo_description.trim() || null,
                 is_active: v.is_active,
               }),
@@ -656,10 +1047,12 @@ export function IphoneUnitModal({
         }
       }
 
+      setConfirmSaveUnitOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan saat menyimpan data unit iPhone.");
+      setConfirmSaveUnitOpen(false);
     } finally {
       setSaving(false);
     }
@@ -668,7 +1061,7 @@ export function IphoneUnitModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-3 sm:p-5 overflow-hidden">
       <form
-        onSubmit={handleSubmit}
+        onSubmit={handleFormSubmit}
         className="relative w-full max-w-3xl max-h-[88vh] flex flex-col rounded-[28px] bg-white shadow-[0_24px_64px_rgba(0,0,0,0.18)] border border-[#D2D2D7]/70 overflow-hidden"
       >
         {/* FIXED HEADER */}
@@ -747,106 +1140,57 @@ export function IphoneUnitModal({
                   required
                   value={namaUnit}
                   onChange={(e) => setNamaUnit(e.target.value)}
-                  placeholder="iPhone 16 Pro 256GB Desert Titanium"
+                  placeholder="Contoh: iPhone 16"
                   className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
                 />
               </div>
             </div>
 
-            {/* Model / Tipe iPhone (Input Manual) */}
-            <div>
-              <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                Model / Tipe iPhone <span className="text-[#0071E3]">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={tipe}
-                onChange={(e) => {
-                  setTipe(e.target.value);
-                  handleAutoLabel(e.target.value, storage, warna);
-                }}
-                placeholder="Ketik model / tipe iPhone (contoh: iPhone 16 Pro / iPhone 15 Pro Max)..."
-                className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
-              />
-            </div>
-
-            {/* Storage / Kapasitas NVMe */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-[12px] font-semibold text-[#1D1D1F]">
-                  Storage / Kapasitas NVMe{" "}
-                  <span className="text-[#0071E3]">*</span>
+            {/* Dependent Dropdowns: 1. Model / Tipe iPhone, 2. Storage, 3. Warna */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                  Model / Tipe iPhone <span className="text-[#0071E3]">*</span>
                 </label>
+                <AdminDropdown
+                  variant="field"
+                  value={tipe}
+                  onChange={handleModelSelect}
+                  placeholder="Pilih Tipe iPhone..."
+                  icon={<SmartphoneIcon className="h-4 w-4" />}
+                  options={modelDropdownOptions}
+                />
               </div>
-              <div className="grid grid-cols-4 gap-2.5">
-                {STORAGE_OPTIONS.map((st) => {
-                  const active =
-                    storage.replace(/\s+/g, "").toUpperCase() ===
-                    st.replace(/\s+/g, "").toUpperCase();
-                  return (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        setStorage(st);
-                        handleAutoLabel(tipe, st, warna);
-                      }}
-                      className={`rounded-xl py-2.5 text-[12.5px] font-semibold transition-all border cursor-pointer ${
-                        active
-                          ? "border-[#0071E3] bg-[#E8F2FF]/60 text-[#0071E3]"
-                          : "border-transparent bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF]/40"
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
 
-            {/* Pilihan Warna Resmi Apple */}
-            <div>
-              <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-2">
-                Warna Unit{" "}
-                <span className="text-[#0071E3]">*</span>
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2">
-                {COLOR_PRESETS.map((c) => {
-                  const active = warna.toLowerCase() === c.name.toLowerCase();
-                  return (
-                    <button
-                      key={c.name}
-                      type="button"
-                      onClick={() => {
-                        setWarna(c.name);
-                        handleAutoLabel(tipe, storage, c.name);
-                      }}
-                      className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-[12px] font-semibold transition-all border cursor-pointer ${
-                        active
-                          ? "border-[#0071E3] bg-white text-[#1D1D1F] shadow-2xs"
-                          : "border-transparent bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF]/40"
-                      }`}
-                    >
-                      <span
-                        className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15"
-                        style={{ backgroundColor: c.hex }}
-                      />
-                      <span className="truncate">{c.name}</span>
-                    </button>
-                  );
-                })}
+              <div>
+                <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                  Storage / Kapasitas <span className="text-[#0071E3]">*</span>
+                </label>
+                <AdminDropdown
+                  variant="field"
+                  value={storage}
+                  onChange={(nextSt) => {
+                    setStorage(nextSt);
+                  }}
+                  placeholder="Pilih Storage..."
+                  options={storageDropdownOptions}
+                />
               </div>
-              <input
-                type="text"
-                value={warna}
-                onChange={(e) => {
-                  setWarna(e.target.value);
-                  handleAutoLabel(tipe, storage, e.target.value);
-                }}
-                placeholder="Atau ketik warna lainnya..."
-                className="w-full rounded-xl bg-[#F5F5F7] px-3.5 py-2 text-[12.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
-              />
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                  Warna Unit <span className="text-[#0071E3]">*</span>
+                </label>
+                <AdminDropdown
+                  variant="field"
+                  value={warna}
+                  onChange={(nextCol) => {
+                    setWarna(nextCol);
+                  }}
+                  placeholder="Pilih Warna..."
+                  options={colorDropdownOptions}
+                />
+              </div>
             </div>
 
             {/* Battery Health, Status, Display Order */}
@@ -1011,48 +1355,92 @@ export function IphoneUnitModal({
 
             {unitVariants.length > 0 && (
               <div className="space-y-2">
-                {unitVariants.map((v, idx) => (
-                  <div
-                    key={v.id || idx}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F5F5F7] px-4 py-3 border border-[#D2D2D7]/50"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="rounded-lg bg-white px-2.5 py-1 text-[12px] font-bold text-[#1D1D1F] shadow-2xs">
-                        {v.nama_varian}
-                      </span>
-                      {v.badge && (
-                        <span className="rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                          {v.badge}
-                        </span>
-                      )}
-                      <span className="text-[13px] font-bold text-[#0071E3]">
-                        {formatRupiah(Number(v.harga_promo || v.harga))}
-                      </span>
-                      {v.harga_promo && (
-                        <span className="text-[11px] line-through text-[#86868B]">
-                          {formatRupiah(Number(v.harga))}
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveVariant(idx)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-red-50 px-2.5 py-1 text-[11.5px] font-semibold text-red-600 border border-[#D2D2D7]/60 hover:border-red-200 transition-colors cursor-pointer"
+                {unitVariants.map((v, idx) => {
+                  const isBeingEdited = editingVariantIdx === idx;
+                  const effectiveBadge = resolveVariantBadge(
+                    Number(v.harga),
+                    v.harga_promo ? Number(v.harga_promo) : null,
+                    v.badge || ""
+                  );
+                  return (
+                    <div
+                      key={v.id || idx}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 border transition-all ${
+                        isBeingEdited
+                          ? "bg-[#E8F2FF]/60 border-[#0071E3]"
+                          : "bg-[#F5F5F7] border-[#D2D2D7]/50"
+                      }`}
                     >
-                      <TrashIcon className="h-3.5 w-3.5" />
-                      <span>Hapus</span>
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="rounded-lg bg-white px-2.5 py-1 text-[12px] font-bold text-[#1D1D1F] shadow-2xs">
+                          {v.nama_varian}
+                        </span>
+                        {effectiveBadge && (
+                          <span className="rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                            {effectiveBadge}
+                          </span>
+                        )}
+                        <span className="text-[13px] font-bold text-[#0071E3]">
+                          {formatRupiah(Number(v.harga_promo || v.harga))}
+                        </span>
+                        {v.harga_promo && (
+                          <span className="text-[11px] line-through text-[#86868B]">
+                            {formatRupiah(Number(v.harga))}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEditVariant(idx)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#E8F2FF] hover:bg-[#0071E3] px-2.5 py-1 text-[11.5px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                        >
+                          <EditIcon className="h-3.5 w-3.5" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVariant(idx)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-red-50 px-2.5 py-1 text-[11.5px] font-semibold text-red-600 border border-[#D2D2D7]/60 hover:border-red-200 transition-colors cursor-pointer"
+                        >
+                          <TrashIcon className="h-3.5 w-3.5" />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
 
-            {/* Add New Variant Sub-Form */}
-            <div className="rounded-2xl bg-[#F5F5F7]/70 p-4 border border-[#D2D2D7]/60 space-y-3">
-              <p className="text-[11.5px] font-bold text-[#1D1D1F]">
-                + Tambah Paket Durasi &amp; Harga Sewa
-              </p>
+            {/* Add / Edit Variant Sub-Form */}
+            <div
+              className={`rounded-2xl p-4 border space-y-3 transition-all ${
+                editingVariantIdx !== null
+                  ? "bg-[#E8F2FF]/35 border-[#0071E3]/50"
+                  : "bg-[#F5F5F7]/70 border-[#D2D2D7]/60"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11.5px] font-bold text-[#1D1D1F]">
+                  {editingVariantIdx !== null
+                    ? `Edit Paket Durasi: ${
+                        unitVariants[editingVariantIdx]?.nama_varian || ""
+                      }`
+                    : "+ Tambah Paket Durasi & Harga Sewa"}
+                </p>
+                {editingVariantIdx !== null && (
+                  <button
+                    type="button"
+                    onClick={resetVariantForm}
+                    className="rounded-lg bg-white hover:bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-semibold text-[#6E6E73] border border-[#D2D2D7]/70 cursor-pointer"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
@@ -1079,14 +1467,25 @@ export function IphoneUnitModal({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Badge (Opsional)
-                  </label>
+                  <div className="flex items-center justify-between gap-1 mb-1">
+                    <label className="block text-[11px] font-medium text-[#6E6E73]">
+                      Badge (Opsional)
+                    </label>
+                    {liveAutoDiscountBadge && !newVarBadge.trim() && (
+                      <span className="rounded-full bg-[#E8F2FF] px-2 py-0.2 text-[9.5px] font-bold text-[#0071E3]">
+                        Otomatis: {liveAutoDiscountBadge}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={newVarBadge}
                     onChange={(e) => setNewVarBadge(e.target.value)}
-                    placeholder="Best Seller / Diskon 15%"
+                    placeholder={
+                      liveAutoDiscountBadge
+                        ? `Otomatis "${liveAutoDiscountBadge}" (Ketik untuk ubah)`
+                        : "Kosongkan atau ketik manual..."
+                    }
                     className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
                 </div>
@@ -1095,13 +1494,13 @@ export function IphoneUnitModal({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Harga Promo (Opsional)
+                    Harga Promo / Diskon (Opsional)
                   </label>
                   <input
                     type="number"
                     value={newVarPromo}
                     onChange={(e) => setNewVarPromo(e.target.value)}
-                    placeholder="Kosongkan jika normal"
+                    placeholder="Kosongkan jika tanpa diskon"
                     className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
                 </div>
@@ -1139,11 +1538,20 @@ export function IphoneUnitModal({
                 />
                 <button
                   type="button"
-                  onClick={handleAddVariantDraft}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#E8F2FF] hover:bg-[#0071E3] text-[#0071E3] hover:text-white px-4 py-2 text-[12px] font-semibold transition-colors cursor-pointer"
+                  onClick={handleRequestSaveVariant}
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] text-white px-4 py-2 text-[12px] font-semibold transition-colors cursor-pointer shadow-2xs"
                 >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  <span>Tambahkan Varian</span>
+                  {editingVariantIdx !== null ? (
+                    <>
+                      <CheckIcon className="h-3.5 w-3.5" />
+                      <span>Simpan Perubahan Varian</span>
+                    </>
+                  ) : (
+                    <>
+                      <PlusIcon className="h-3.5 w-3.5" />
+                      <span>Tambahkan Varian</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -1175,6 +1583,57 @@ export function IphoneUnitModal({
           </button>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={confirmSaveUnitOpen}
+        title={
+          initialUnit
+            ? "Konfirmasi Simpan Perubahan Unit"
+            : "Konfirmasi Tambah Unit iPhone Baru"
+        }
+        description={`Apakah Anda yakin ingin menyimpan spesifikasi unit "${namaUnit}" (${tipe} • ${storage} • ${warna}) ke dalam database?`}
+        confirmText={initialUnit ? "Ya, Perbarui Unit" : "Ya, Simpan Unit"}
+        loading={saving}
+        onConfirm={executeSaveUnit}
+        onCancel={() => setConfirmSaveUnitOpen(false)}
+      />
+
+      <ConfirmActionModal
+        open={confirmSaveVariantOpen}
+        title={
+          editingVariantIdx !== null
+            ? "Konfirmasi Simpan Perubahan Varian Harga"
+            : "Konfirmasi Tambah Varian Harga"
+        }
+        description={`Apakah Anda yakin ingin ${
+          editingVariantIdx !== null ? "memperbarui" : "menambahkan"
+        } paket durasi "${newVarName}" dengan harga ${formatRupiah(
+          Number(newVarPromo || newVarHarga) || 0
+        )}?`}
+        confirmText={
+          editingVariantIdx !== null
+            ? "Ya, Simpan Perubahan"
+            : "Ya, Tambahkan Varian"
+        }
+        loading={saving}
+        onConfirm={executeSaveVariantDraft}
+        onCancel={() => setConfirmSaveVariantOpen(false)}
+      />
+
+      <ConfirmActionModal
+        open={confirmDeleteVariantIdx !== null}
+        variant="danger"
+        title="Konfirmasi Hapus Varian Harga"
+        description={`Apakah Anda yakin ingin menghapus paket durasi "${
+          confirmDeleteVariantIdx !== null
+            ? unitVariants[confirmDeleteVariantIdx]?.nama_varian || ""
+            : ""
+        }" dari unit ini?`}
+        confirmText="Ya, Hapus Varian"
+        loading={saving}
+        onConfirm={executeRemoveVariant}
+        onCancel={() => setConfirmDeleteVariantIdx(null)}
+      />
     </div>
   );
 }
@@ -1228,11 +1687,13 @@ export function RentalModal({
   const [catatan, setCatatan] = useState("");
 
   const [saving, setSaving] = useState(false);
+  const [confirmSaveRentalOpen, setConfirmSaveRentalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConfirmSaveRentalOpen(false);
     setSelectedCustomerId("");
 
     const today = new Date();
@@ -1361,7 +1822,7 @@ export function RentalModal({
   const numDp = Number(dp) || 0;
   const sisaBayar = Math.max(0, numTotal - numDp);
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!branchId || !iphoneId || !priceVariantId) {
       setError(
@@ -1369,7 +1830,15 @@ export function RentalModal({
       );
       return;
     }
+    if (!initialRental && (!namaPelanggan.trim() || !noWhatsapp.trim())) {
+      setError("Nama lengkap dan nomor WhatsApp pelanggan wajib diisi.");
+      return;
+    }
+    setError(null);
+    setConfirmSaveRentalOpen(true);
+  }
 
+  async function executeSaveRental() {
     setSaving(true);
     setError(null);
 
@@ -1397,14 +1866,10 @@ export function RentalModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal memperbarui transaksi rental.");
+          setConfirmSaveRentalOpen(false);
           return;
         }
       } else {
-        if (!namaPelanggan.trim() || !noWhatsapp.trim()) {
-          setError("Nama lengkap dan nomor WhatsApp pelanggan wajib diisi.");
-          return;
-        }
-
         const payload: Record<string, unknown> = {
           nama_pelanggan: namaPelanggan.trim(),
           no_whatsapp: noWhatsapp.trim(),
@@ -1434,14 +1899,17 @@ export function RentalModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal membuat transaksi penyewaan.");
+          setConfirmSaveRentalOpen(false);
           return;
         }
       }
 
+      setConfirmSaveRentalOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan transaksi.");
+      setConfirmSaveRentalOpen(false);
     } finally {
       setSaving(false);
     }
@@ -1450,7 +1918,7 @@ export function RentalModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-3 sm:p-5 overflow-hidden">
       <form
-        onSubmit={handleSubmit}
+        onSubmit={handleFormSubmit}
         className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-[28px] bg-white shadow-[0_24px_64px_rgba(0,0,0,0.18)] border border-[#D2D2D7]/70 overflow-hidden"
       >
         {/* FIXED HEADER */}
@@ -1831,6 +2299,24 @@ export function RentalModal({
           </button>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={confirmSaveRentalOpen}
+        title={
+          initialRental
+            ? "Konfirmasi Pembaruan Transaksi Sewa"
+            : "Konfirmasi Buat Transaksi Sewa Baru"
+        }
+        description={`Apakah Anda yakin ingin menyimpan data transaksi penyewaan untuk pelanggan "${namaPelanggan}" dengan total tagihan ${formatRupiah(
+          numTotal
+        )}?`}
+        confirmText={
+          initialRental ? "Ya, Perbarui Transaksi" : "Ya, Simpan Transaksi"
+        }
+        loading={saving}
+        onConfirm={executeSaveRental}
+        onCancel={() => setConfirmSaveRentalOpen(false)}
+      />
     </div>
   );
 }
@@ -1869,11 +2355,13 @@ export function ExpenseModal({
   const [deskripsi, setDeskripsi] = useState("");
   const [nominal, setNominal] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmSaveExpenseOpen, setConfirmSaveExpenseOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setConfirmSaveExpenseOpen(false);
 
     if (initialExpense) {
       setTanggal(initialExpense.tanggal);
@@ -1899,14 +2387,19 @@ export function ExpenseModal({
 
   if (!open) return null;
 
-  async function handleSubmit(e: React.FormEvent) {
+  function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     const numNominal = Number(nominal);
     if (!branchId || !tanggal || !Number.isFinite(numNominal) || numNominal <= 0) {
       setError("Cabang, tanggal, dan nominal (> 0) wajib diisi.");
       return;
     }
+    setError(null);
+    setConfirmSaveExpenseOpen(true);
+  }
 
+  async function executeSaveExpense() {
+    const numNominal = Number(nominal);
     const combinedKeterangan = deskripsi.trim()
       ? `[${kategori}] ${deskripsi.trim()}`
       : `[${kategori}] Pengeluaran Operasional`;
@@ -1934,13 +2427,16 @@ export function ExpenseModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan data pengeluaran.");
+        setConfirmSaveExpenseOpen(false);
         return;
       }
 
+      setConfirmSaveExpenseOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan pengeluaran.");
+      setConfirmSaveExpenseOpen(false);
     } finally {
       setSaving(false);
     }
@@ -1949,7 +2445,7 @@ export function ExpenseModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-3 sm:p-5 overflow-hidden">
       <form
-        onSubmit={handleSubmit}
+        onSubmit={handleFormSubmit}
         className="relative w-full max-w-xl max-h-[88vh] flex flex-col rounded-[28px] bg-white shadow-[0_24px_64px_rgba(0,0,0,0.18)] border border-[#D2D2D7]/70 overflow-hidden"
       >
         {/* FIXED HEADER */}
@@ -2124,6 +2620,24 @@ export function ExpenseModal({
           </div>
         </div>
       </form>
+
+      <ConfirmActionModal
+        open={confirmSaveExpenseOpen}
+        title={
+          initialExpense
+            ? "Konfirmasi Perubahan Pengeluaran"
+            : "Konfirmasi Input Pengeluaran Baru"
+        }
+        description={`Apakah Anda yakin ingin mencatat pengeluaran "${
+          deskripsi || kategori
+        }" sebesar ${formatRupiah(Number(nominal) || 0)} pada jurnal kas?`}
+        confirmText={
+          initialExpense ? "Ya, Perbarui Pengeluaran" : "Ya, Simpan Pengeluaran"
+        }
+        loading={saving}
+        onConfirm={executeSaveExpense}
+        onCancel={() => setConfirmSaveExpenseOpen(false)}
+      />
     </div>
   );
 }
@@ -2301,6 +2815,11 @@ export function IphoneCatalogDetailModal({
                     v.harga_promo !== null &&
                     v.harga_promo > 0 &&
                     v.harga_promo < v.harga;
+                  const resolvedBadge =
+                    v.badge?.trim() ||
+                    (hasPromo
+                      ? `Diskon ${Math.round(((v.harga - (v.harga_promo ?? v.harga)) / v.harga) * 100)}%`
+                      : "");
                   return (
                     <div
                       key={v.id}
@@ -2311,9 +2830,9 @@ export function IphoneCatalogDetailModal({
                           <span className="text-[14px] font-bold text-[#1D1D1F]">
                             {v.nama_varian}
                           </span>
-                          {v.badge && (
+                          {resolvedBadge && (
                             <span className="rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[9.5px] font-bold text-white">
-                              {v.badge}
+                              {resolvedBadge}
                             </span>
                           )}
                         </div>

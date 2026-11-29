@@ -607,7 +607,7 @@ export default function KatalogPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F5F5F7] py-16 text-center text-sm text-[#6E6E73]">
-          Memuat katalog armada iRent Aceh...
+          Memuat katalog unit iPhone iRent...
         </div>
       }
     >

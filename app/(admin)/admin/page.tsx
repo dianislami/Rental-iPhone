@@ -10,6 +10,10 @@ import React, {
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
 import {
+  ConfirmActionModal,
+  NotificationPopup,
+} from "@/components/ui/ConfirmModal";
+import {
   AlertTriangleIcon,
   BatteryIcon,
   BuildingIcon,
@@ -131,6 +135,27 @@ function AdminConsoleContent() {
   const [editingExpense, setEditingExpense] = useState<ExpenseRecord | null>(
     null
   );
+
+  // Unified Action Confirmation Modal State
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmText: string;
+    variant: "primary" | "danger" | "logout";
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+
+  async function runConfirmedAction() {
+    if (!confirmDialog) return;
+    setConfirmLoading(true);
+    try {
+      await confirmDialog.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmDialog(null);
+    }
+  }
 
   function showToast(msg: string) {
     setToastMsg(msg);
@@ -267,106 +292,129 @@ function AdminConsoleContent() {
     }
   }
 
-  // Handle Admin Logout
-  async function handleLogout() {
-    try {
-      await fetch("/api/auth/logout", { method: "POST" });
-      setAdmin(null);
-      setLoginPassword("");
-    } catch {
-      // Ignore
-    }
+  // Handle Admin Logout (with Confirmation Modal)
+  function handleLogout() {
+    setConfirmDialog({
+      title: "Konfirmasi Keluar Sesi Admin",
+      description:
+        "Apakah Anda yakin ingin keluar (logout) dari sesi Admin Portal iRent?",
+      confirmText: "Ya, Keluar Sesi",
+      variant: "logout",
+      onConfirm: async () => {
+        try {
+          await fetch("/api/auth/logout", { method: "POST" });
+          setAdmin(null);
+          setLoginPassword("");
+          showToast("✓ Anda telah keluar dari sesi Admin.");
+        } catch {
+          showToast("⚠️ Gagal keluar dari sesi Admin.");
+        }
+      },
+    });
   }
 
-  // Delete Handlers
-  async function handleDeleteBranch(branch: Branch) {
-    if (
-      !window.confirm(
-        `Hapus cabang "${branch.nama_cabang}" (${branch.kota}) dari database?`
-      )
-    )
-      return;
-    try {
-      const res = await fetch(`/api/branches/${branch.id}`, {
-        method: "DELETE",
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showToast(`⚠️ ${json.message || "Gagal menghapus cabang."}`);
-        return;
-      }
-      showToast("✓ Cabang berhasil dihapus.");
-      fetchAllAdminData();
-    } catch {
-      showToast("⚠️ Gagal menghapus cabang.");
-    }
+  // Delete Handlers (with Confirmation Modals)
+  function handleDeleteBranch(branch: Branch) {
+    setConfirmDialog({
+      title: "Konfirmasi Hapus Cabang",
+      description: `Apakah Anda yakin ingin menghapus cabang "${branch.nama_cabang}" (${branch.kota}) secara permanen dari database?`,
+      confirmText: "Ya, Hapus Cabang",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/branches/${branch.id}`, {
+            method: "DELETE",
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal menghapus cabang."}`);
+            return;
+          }
+          showToast("✓ Cabang berhasil dihapus.");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal menghapus cabang.");
+        }
+      },
+    });
   }
 
-  async function handleDeleteUnit(unit: IphoneUnit) {
-    if (
-      !window.confirm(
-        `Hapus unit "${unit.nama_unit}" (${unit.storage}) dari database?`
-      )
-    )
-      return;
-    try {
-      const res = await fetch(`/api/iphones/${unit.id}`, {
-        method: "DELETE",
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showToast(`⚠️ ${json.message || "Gagal menghapus unit iPhone."}`);
-        return;
-      }
-      showToast("✓ Unit iPhone berhasil dihapus.");
-      fetchAllAdminData();
-    } catch {
-      showToast("⚠️ Gagal menghapus unit iPhone.");
-    }
+  function handleDeleteUnit(unit: IphoneUnit) {
+    setConfirmDialog({
+      title: "Konfirmasi Hapus Unit iPhone",
+      description: `Apakah Anda yakin ingin menghapus unit "${unit.nama_unit}" (${unit.storage} • ${unit.warna}) dari database?`,
+      confirmText: "Ya, Hapus Unit",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/iphones/${unit.id}`, {
+            method: "DELETE",
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal menghapus unit iPhone."}`);
+            return;
+          }
+          showToast("✓ Unit iPhone berhasil dihapus.");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal menghapus unit iPhone.");
+        }
+      },
+    });
   }
 
-  async function handleCancelRental(rental: RentalTransaction) {
-    if (
-      !window.confirm(
-        `Batalkan reservasi sewa untuk pelanggan "${
-          rental.customers?.nama || "-"
-        }"?`
-      )
-    )
-      return;
-    try {
-      const res = await fetch(`/api/rentals/${rental.id}`, {
-        method: "DELETE",
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showToast(`⚠️ ${json.message || "Gagal membatalkan transaksi."}`);
-        return;
-      }
-      showToast("✓ Transaksi berhasil dibatalkan.");
-      fetchAllAdminData();
-    } catch {
-      showToast("⚠️ Gagal membatalkan transaksi.");
-    }
+  function handleCancelRental(rental: RentalTransaction) {
+    setConfirmDialog({
+      title: "Konfirmasi Batalkan Reservasi Sewa",
+      description: `Apakah Anda yakin ingin membatalkan reservasi sewa unit "${
+        rental.iphones?.nama_unit || "iPhone"
+      }" untuk pelanggan "${rental.customers?.nama || "-"}"?`,
+      confirmText: "Ya, Batalkan Reservasi",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/rentals/${rental.id}`, {
+            method: "DELETE",
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal membatalkan transaksi."}`);
+            return;
+          }
+          showToast("✓ Transaksi penyewaan berhasil dibatalkan.");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal membatalkan transaksi.");
+        }
+      },
+    });
   }
 
-  async function handleDeleteExpense(expenseId: string) {
-    if (!window.confirm("Hapus catatan pengeluaran ini dari jurnal kas?"))
-      return;
-    try {
-      const res = await fetch(`/api/expenses/${expenseId}`, {
-        method: "DELETE",
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        showToast(`⚠️ ${json.message || "Gagal menghapus pengeluaran."}`);
-        return;
-      }
-      showToast("✓ Catatan pengeluaran berhasil dihapus.");
-      fetchAllAdminData();
-    } catch {
-      showToast("⚠️ Gagal menghapus pengeluaran.");
-    }
+  function handleDeleteExpense(expenseId: string) {
+    setConfirmDialog({
+      title: "Konfirmasi Hapus Catatan Pengeluaran",
+      description:
+        "Apakah Anda yakin ingin menghapus catatan pengeluaran ini dari jurnal kas keuangan?",
+      confirmText: "Ya, Hapus Pengeluaran",
+      variant: "danger",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/expenses/${expenseId}`, {
+            method: "DELETE",
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal menghapus pengeluaran."}`);
+            return;
+          }
+          showToast("✓ Catatan pengeluaran berhasil dihapus.");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal menghapus pengeluaran.");
+        }
+      },
+    });
   }
 
   // ======================================================
@@ -903,19 +951,11 @@ function AdminConsoleContent() {
           </div>
         </header>
 
-        {/* TOAST NOTIFICATION */}
-        {toastMsg && (
-          <div className="mx-4 sm:mx-8 mt-4 rounded-2xl bg-[#E8F2FF] border border-[#0071E3]/30 px-4 py-2.5 text-[12.5px] font-semibold text-[#0071E3] flex items-center justify-between">
-            <span>{toastMsg}</span>
-            <button
-              type="button"
-              onClick={() => setToastMsg(null)}
-              className="text-xs underline"
-            >
-              Tutup
-            </button>
-          </div>
-        )}
+        {/* FLOATING STYLED NOTIFICATION POPUP */}
+        <NotificationPopup
+          message={toastMsg}
+          onClose={() => setToastMsg(null)}
+        />
 
         {/* MAIN PAGE CONTENT */}
         <div className="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-8">
@@ -2417,6 +2457,17 @@ function AdminConsoleContent() {
         unit={viewingCatalogUnit}
         variants={priceVariants}
         onClose={() => setViewingCatalogUnit(null)}
+      />
+
+      <ConfirmActionModal
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title || ""}
+        description={confirmDialog?.description || ""}
+        confirmText={confirmDialog?.confirmText || "Ya, Lanjutkan"}
+        variant={confirmDialog?.variant || "primary"}
+        loading={confirmLoading}
+        onConfirm={runConfirmedAction}
+        onCancel={() => setConfirmDialog(null)}
       />
     </div>
   );

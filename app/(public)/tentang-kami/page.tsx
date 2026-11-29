@@ -105,7 +105,7 @@ export default function TentangKamiPage() {
   const stats = [
     {
       value: totalUnits > 0 ? `${totalUnits} Unit` : "100%",
-      title: totalUnits > 0 ? "Unit Aktif Siap Sewa" : "Armada Terkalibrasi",
+      title: totalUnits > 0 ? "Unit Aktif Siap Sewa" : "Unit iPhone Terawat",
       desc: "Unit iPhone resmi siap serah terima di seluruh cabang",
       icon: <SmartphoneIcon className="h-4.5 w-4.5" />,
     },

@@ -5,6 +5,10 @@ import { createClient } from "@/lib/supabase/client";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
 import {
+  ConfirmActionModal,
+  NotificationPopup,
+} from "@/components/ui/ConfirmModal";
+import {
   BatteryIcon,
   BriefcaseIcon,
   BuildingIcon,
@@ -894,6 +898,9 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "closed">(
     "all"
   );
+  const [confirmToggleConv, setConfirmToggleConv] =
+    useState<AdminChatConversation | null>(null);
+  const [togglingStatus, setTogglingStatus] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadConversationsAndSurveys = useCallback(async () => {
@@ -1023,8 +1030,15 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
     }
   }
 
-  async function handleToggleConversationStatus(conv: AdminChatConversation) {
+  function handleToggleConversationStatus(conv: AdminChatConversation) {
+    setConfirmToggleConv(conv);
+  }
+
+  async function executeToggleConversationStatus() {
+    if (!confirmToggleConv) return;
+    const conv = confirmToggleConv;
     const nextStatus = conv.status === "open" ? "closed" : "open";
+    setTogglingStatus(true);
     try {
       const res = await fetch(`/api/chat-conversations/${conv.id}`, {
         method: "PATCH",
@@ -1036,6 +1050,9 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
       }
     } catch {
       // Ignore
+    } finally {
+      setTogglingStatus(false);
+      setConfirmToggleConv(null);
     }
   }
 
@@ -1325,6 +1342,29 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
           )}
         </div>
       </div>
+
+      <ConfirmActionModal
+        open={Boolean(confirmToggleConv)}
+        variant={confirmToggleConv?.status === "open" ? "danger" : "primary"}
+        title={
+          confirmToggleConv?.status === "open"
+            ? "Konfirmasi Tutup Sesi Percakapan"
+            : "Konfirmasi Buka Kembali Percakapan"
+        }
+        description={
+          confirmToggleConv?.status === "open"
+            ? "Apakah Anda yakin ingin menutup sesi percakapan Live Chat pengunjung ini?"
+            : "Apakah Anda yakin ingin membuka kembali sesi percakapan Live Chat ini?"
+        }
+        confirmText={
+          confirmToggleConv?.status === "open"
+            ? "Ya, Tutup Sesi"
+            : "Ya, Buka Kembali"
+        }
+        loading={togglingStatus}
+        onConfirm={executeToggleConversationStatus}
+        onCancel={() => setConfirmToggleConv(null)}
+      />
     </div>
   );
 }
@@ -1352,10 +1392,20 @@ export function AdminProfilTab({
   const [phone, setPhone] = useState(admin.phone || "");
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmProfileOpen, setConfirmProfileOpen] = useState(false);
+  const [confirmPasswordOpen, setConfirmPasswordOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  async function handleSaveProfile(e: React.FormEvent) {
+  function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (!fullName.trim()) {
+      setFeedback("⚠️ Nama lengkap admin wajib diisi.");
+      return;
+    }
+    setConfirmProfileOpen(true);
+  }
+
+  async function executeSaveProfile() {
     setSaving(true);
     setFeedback(null);
     try {
@@ -1383,15 +1433,20 @@ export function AdminProfilTab({
       setFeedback("⚠️ Terjadi kesalahan saat menyimpan profil.");
     } finally {
       setSaving(false);
+      setConfirmProfileOpen(false);
     }
   }
 
-  async function handleSavePassword(e: React.FormEvent) {
+  function handleSavePassword(e: React.FormEvent) {
     e.preventDefault();
     if (newPassword.length < 6) {
       setFeedback("⚠️ Kata sandi baru minimal 6 karakter.");
       return;
     }
+    setConfirmPasswordOpen(true);
+  }
+
+  async function executeSavePassword() {
     setSaving(true);
     setFeedback(null);
     try {
@@ -1410,16 +1465,16 @@ export function AdminProfilTab({
       setFeedback("⚠️ Terjadi kesalahan saat mengubah kata sandi.");
     } finally {
       setSaving(false);
+      setConfirmPasswordOpen(false);
     }
   }
 
   return (
     <div className="mx-auto max-w-6xl py-6 space-y-6">
-      {feedback && (
-        <div className="rounded-2xl bg-[#E8F2FF] border border-[#0071E3]/30 px-4 py-3 text-center text-[12.5px] font-semibold text-[#0071E3]">
-          {feedback}
-        </div>
-      )}
+      <NotificationPopup
+        message={feedback}
+        onClose={() => setFeedback(null)}
+      />
 
       {/* Top Profile Identity Card */}
       <div className="apple-card rounded-[32px] bg-white p-8 sm:p-8 text-center space-y-4">
@@ -1600,12 +1655,34 @@ export function AdminProfilTab({
         <button
           type="button"
           onClick={onLogout}
-          className="inline-flex items-center gap-2 rounded-full bg-white hover:bg-red-50 border border-[#D2D2D7]/70 hover:border-red-200 px-6 py-2.5 text-[13px] font-semibold text-[#1D1D1F] hover:text-red-600 transition-colors shadow-2xs"
+          className="inline-flex items-center gap-2 rounded-full bg-white hover:bg-red-50 border border-[#D2D2D7]/70 hover:border-red-200 px-6 py-2.5 text-[13px] font-semibold text-[#1D1D1F] hover:text-red-600 transition-colors shadow-2xs cursor-pointer"
         >
           <LogOutIcon className="h-4 w-4" />
           <span>Keluar Sesi (Logout)</span>
         </button>
       </div>
+
+      <ConfirmActionModal
+        open={confirmProfileOpen}
+        title="Konfirmasi Simpan Profil Admin"
+        description={`Apakah Anda yakin ingin menyimpan perubahan nama profil "${fullName}" dan nomor telepon "${
+          phone || "-"
+        }"?`}
+        confirmText="Ya, Simpan Profil"
+        loading={saving}
+        onConfirm={executeSaveProfile}
+        onCancel={() => setConfirmProfileOpen(false)}
+      />
+
+      <ConfirmActionModal
+        open={confirmPasswordOpen}
+        title="Konfirmasi Ubah Kata Sandi"
+        description="Apakah Anda yakin ingin memperbarui kata sandi akun Administrator ini?"
+        confirmText="Ya, Perbarui Sandi"
+        loading={saving}
+        onConfirm={executeSavePassword}
+        onCancel={() => setConfirmPasswordOpen(false)}
+      />
     </div>
   );
 }

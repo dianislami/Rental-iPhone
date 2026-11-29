@@ -7,6 +7,7 @@ export interface AdminDropdownOption {
   value: string;
   label: string;
   sublabel?: string;
+  colorHex?: string;
   disabled?: boolean;
 }
 
@@ -101,6 +102,12 @@ export function AdminDropdown({
               {icon}
             </span>
           )}
+          {selectedOption?.colorHex && (
+            <span
+              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15 shadow-2xs"
+              style={{ backgroundColor: selectedOption.colorHex }}
+            />
+          )}
           <span
             className={`truncate ${
               !selectedOption && variant === "field"
@@ -167,17 +174,27 @@ export function AdminDropdown({
                         : "text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] font-medium"
                     }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate">{opt.label}</p>
-                      {opt.sublabel && (
-                        <p
-                          className={`text-[10.5px] truncate mt-0.5 ${
-                            isSelected ? "text-white/80" : "text-[#86868B]"
+                    <div className="min-w-0 flex-1 flex items-center gap-2.5">
+                      {opt.colorHex && (
+                        <span
+                          className={`h-3.5 w-3.5 shrink-0 rounded-full border ${
+                            isSelected ? "border-white/60" : "border-black/15"
                           }`}
-                        >
-                          {opt.sublabel}
-                        </p>
+                          style={{ backgroundColor: opt.colorHex }}
+                        />
                       )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate">{opt.label}</p>
+                        {opt.sublabel && (
+                          <p
+                            className={`text-[10.5px] truncate mt-0.5 ${
+                              isSelected ? "text-white/80" : "text-[#86868B]"
+                            }`}
+                          >
+                            {opt.sublabel}
+                          </p>
+                        )}
+                      </div>
                     </div>
                     {isSelected && (
                       <CheckIcon className="h-3.5 w-3.5 shrink-0 text-white" />
