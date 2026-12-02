@@ -9,6 +9,7 @@ import {
   NotificationPopup,
 } from "@/components/ui/ConfirmModal";
 import {
+  BarChartIcon,
   BatteryIcon,
   BriefcaseIcon,
   BuildingIcon,
@@ -18,6 +19,7 @@ import {
   DownloadIcon,
   EditIcon,
   EyeIcon,
+  EyeOffIcon,
   FileSpreadsheetIcon,
   LogOutIcon,
   MailIcon,
@@ -34,6 +36,14 @@ import {
   UserIcon,
   WalletIcon,
 } from "@/components/ui/Icons";
+import { AdminSurveyStatsView } from "@/components/admin/AdminSurveyStatsView";
+import {
+  formatChatDateDivider,
+  formatChatDateKey,
+  formatChatDateTime,
+  playChatNotificationSound,
+} from "@/lib/chat-sound";
+import { broadcastContactPhoneUpdate } from "@/lib/use-contact-phone";
 import { formatRupiah, getColorHex } from "@/lib/public-data";
 import {
   AdminChatConversation,
@@ -275,9 +285,29 @@ export function AdminKatalogTab({
                       {unit.tipe}
                     </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    {unit.status === "aktif" ? "Unit Siap" : unit.status}
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border ${
+                      unit.status === "perawatan"
+                        ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                        : unit.status === "nonaktif"
+                        ? "bg-red-50 text-red-700 border-red-200/80"
+                        : "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        unit.status === "perawatan"
+                          ? "bg-amber-500"
+                          : unit.status === "nonaktif"
+                          ? "bg-red-500"
+                          : "bg-emerald-500"
+                      }`}
+                    />
+                    {unit.status === "aktif"
+                      ? "Unit Siap"
+                      : unit.status === "perawatan"
+                      ? "Perawatan"
+                      : "Nonaktif"}
                   </span>
                 </div>
               </div>
@@ -288,9 +318,16 @@ export function AdminKatalogTab({
                   {unit.original_price_per_day &&
                   unit.price_per_day &&
                   unit.original_price_per_day > unit.price_per_day ? (
-                    <p className="text-[10.5px] line-through text-[#86868B]">
-                      {formatRupiah(unit.original_price_per_day)}
-                    </p>
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      <span className="text-[11px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
+                        {formatRupiah(unit.original_price_per_day)}
+                      </span>
+                      {unit.discount_percent && (
+                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0071E3]">
+                          -{unit.discount_percent}%
+                        </span>
+                      )}
+                    </div>
                   ) : (
                     <p className="text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
                       TARIF SEWA
@@ -303,7 +340,9 @@ export function AdminKatalogTab({
                         : "Belum Diatur"}
                     </span>
                     {unit.price_per_day && (
-                      <span className="text-[11px] text-[#86868B]">/ hari</span>
+                      <span className="text-[11px] text-[#86868B]">
+                        / {unit.display_variant_name || "hari"}
+                      </span>
                     )}
                   </div>
                 </div>
@@ -358,27 +397,22 @@ export function AdminKeuanganTab({
   onDeleteExpense,
 }: AdminKeuanganTabProps) {
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
-  const [selectedMonth, setSelectedMonth] = useState<string>("all");
+  const [dateFrom, setDateFrom] = useState<string>("");
+  const [dateTo, setDateTo] = useState<string>("");
   const [filterType, setFilterType] = useState<"all" | "income" | "expense">(
     "all"
   );
   const [page, setPage] = useState<number>(1);
   const pageSize = 8;
 
-  // Build available months from rentals & expenses
-  const availableMonths = useMemo(() => {
-    const mSet = new Set<string>();
-    rentals.forEach((r) => {
-      if (r.tanggal_pengambilan) mSet.add(r.tanggal_pengambilan.slice(0, 7));
-    });
-    expenses.forEach((e) => {
-      if (e.tanggal) mSet.add(e.tanggal.slice(0, 7));
-    });
-    return Array.from(mSet).sort().reverse();
-  }, [rentals, expenses]);
-
   // Build unified cashflow entries
-  const { entriesWithBalance, totalIncome, totalExpense } = useMemo(() => {
+  const {
+    entriesWithBalance,
+    totalIncome,
+    totalExpense,
+    incomeCount,
+    expenseCount,
+  } = useMemo(() => {
     const list: CashflowEntry[] = [];
 
     // 1. Income from non-cancelled rentals
@@ -391,10 +425,14 @@ export function AdminKeuanganTab({
             : Number(r.dp) || Number(r.total_bayar) || 0;
         if (incomeVal <= 0) return;
 
-        const dStr = r.tanggal_pengambilan || r.created_at.slice(0, 10);
+        const dStr = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+          0,
+          10
+        );
         if (selectedBranchId !== "all" && r.branch_id !== selectedBranchId)
           return;
-        if (selectedMonth !== "all" && !dStr.startsWith(selectedMonth)) return;
+        if (dateFrom && dStr < dateFrom) return;
+        if (dateTo && dStr > dateTo) return;
 
         const bKota =
           r.branches?.kota ||
@@ -420,10 +458,11 @@ export function AdminKeuanganTab({
 
     // 2. Expenses from expenses table
     expenses.forEach((e) => {
-      const dStr = e.tanggal || e.created_at.slice(0, 10);
+      const dStr = (e.tanggal || e.created_at.slice(0, 10)).slice(0, 10);
       if (selectedBranchId !== "all" && e.branch_id !== selectedBranchId)
         return;
-      if (selectedMonth !== "all" && !dStr.startsWith(selectedMonth)) return;
+      if (dateFrom && dStr < dateFrom) return;
+      if (dateTo && dStr > dateTo) return;
 
       const bKota =
         e.branches?.kota ||
@@ -450,14 +489,18 @@ export function AdminKeuanganTab({
     let runningBalance = 0;
     let incSum = 0;
     let expSum = 0;
+    let incCnt = 0;
+    let expCnt = 0;
 
     const withBal = list.map((item) => {
       if (item.type === "income") {
         runningBalance += item.amount;
         incSum += item.amount;
+        incCnt += 1;
       } else {
         runningBalance -= item.amount;
         expSum += item.amount;
+        expCnt += 1;
       }
       return {
         ...item,
@@ -472,8 +515,10 @@ export function AdminKeuanganTab({
       entriesWithBalance: withBal,
       totalIncome: incSum,
       totalExpense: expSum,
+      incomeCount: incCnt,
+      expenseCount: expCnt,
     };
-  }, [rentals, expenses, branches, selectedBranchId, selectedMonth]);
+  }, [rentals, expenses, branches, selectedBranchId, dateFrom, dateTo]);
 
   const filteredEntries = useMemo(() => {
     if (filterType === "all") return entriesWithBalance;
@@ -560,7 +605,7 @@ export function AdminKeuanganTab({
           <div>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-[16px] font-bold uppercase tracking-widest text-[#0071E3]">
+                <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
                   TOTAL PEMASUKAN
                 </p>
               </div>
@@ -569,13 +614,19 @@ export function AdminKeuanganTab({
               </span>
             </div>
 
-            <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-[#0071E3]">
               +{formatRupiah(totalIncome)}
+            </p>
+            <p className="mt-1 text-[11px] text-[#86868B]">
+              Akumulasi pembayaran sewa tercatat otomatis
             </p>
           </div>
 
-          <div className="mt-4 h-1.5 w-full rounded-full bg-[#F5F5F7] overflow-hidden">
-            <div className="h-full w-4/5 rounded-full bg-[#0071E3]" />
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
+            <span className="text-[#6E6E73]">Total Transaksi Masuk</span>
+            <span className="rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-bold text-[#0071E3]">
+              {incomeCount} Transaksi
+            </span>
           </div>
         </div>
 
@@ -584,7 +635,7 @@ export function AdminKeuanganTab({
           <div>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-[16px] font-bold uppercase tracking-widest text-[#0071E3]">
+                <p className="text-[14px] font-bold uppercase tracking-widest text-red-600">
                   TOTAL PENGELUARAN
                 </p>
               </div>
@@ -593,18 +644,19 @@ export function AdminKeuanganTab({
               </span>
             </div>
 
-            <p className="mt-2 text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-red-600">
               -{formatRupiah(totalExpense)}
+            </p>
+            <p className="mt-1 text-[11px] text-[#86868B]">
+              Biaya operasional, perawatan &amp; kelengkapan unit
             </p>
           </div>
 
-          <div className="mt-4 h-1.5 w-full rounded-full bg-[#F5F5F7] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#0071E3]"
-              style={{
-                width: `${Math.min(100, Number(expenseRatio) || 15)}%`,
-              }}
-            />
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
+            <span className="text-[#6E6E73]">Catatan Beban Keluar</span>
+            <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-red-600">
+              {expenseCount} Catatan
+            </span>
           </div>
         </div>
 
@@ -613,7 +665,7 @@ export function AdminKeuanganTab({
           <div>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-[16px] font-bold uppercase tracking-widest text-sky-300">
+                <p className="text-[14px] font-bold uppercase tracking-widest text-sky-300">
                   SALDO BERSIH (NET CASHFLOW)
                 </p>
               </div>
@@ -622,7 +674,7 @@ export function AdminKeuanganTab({
               </span>
             </div>
 
-            <p className="mt-2 text-2xl sm:text-3xl font-bold text-white">
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-white">
               {formatRupiah(netCashflow)}
             </p>
             <p className="mt-1 text-[11px] text-white/75">
@@ -658,22 +710,51 @@ export function AdminKeuanganTab({
               ]}
             />
 
-            <AdminDropdown
-              variant="pill"
-              value={selectedMonth}
-              icon={<CalendarIcon className="h-3.5 w-3.5" />}
-              onChange={(val) => {
-                setSelectedMonth(val);
-                setPage(1);
-              }}
-              options={[
-                { value: "all", label: "Semua Periode" },
-                ...availableMonths.map((m) => ({
-                  value: m,
-                  label: `Periode ${m}`,
-                })),
-              ]}
-            />
+            {/* Rentang Tanggal Filter */}
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/70 px-3.5 py-1.5 text-[12px]">
+              <CalendarIcon className="h-3.5 w-3.5 text-[#0071E3] shrink-0" />
+              <span className="text-[11px] font-semibold text-[#6E6E73]">
+                Dari
+              </span>
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => {
+                  setDateFrom(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Tanggal Mulai"
+                className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+              />
+              <span className="text-[#86868B]">–</span>
+              <span className="text-[11px] font-semibold text-[#6E6E73]">
+                Sampai
+              </span>
+              <input
+                type="date"
+                value={dateTo}
+                min={dateFrom || undefined}
+                onChange={(e) => {
+                  setDateTo(e.target.value);
+                  setPage(1);
+                }}
+                aria-label="Tanggal Akhir"
+                className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+              />
+              {(dateFrom || dateTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFrom("");
+                    setDateTo("");
+                    setPage(1);
+                  }}
+                  className="ml-1 rounded-full bg-white hover:bg-[#E8F2FF] px-2 py-0.5 text-[10.5px] font-bold text-[#0071E3] transition-colors cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Type Sub-Tabs */}
@@ -790,13 +871,13 @@ export function AdminKeuanganTab({
                       </p>
                     </td>
 
-                    <td className="py-4 px-4 text-right font-bold text-emerald-600 whitespace-nowrap">
+                    <td className="py-4 px-4 text-right font-bold text-[#0071E3] whitespace-nowrap">
                       {item.type === "income"
                         ? `+${formatRupiah(item.amount)}`
                         : "—"}
                     </td>
 
-                    <td className="py-4 px-4 text-right font-bold text-[#1D1D1F] whitespace-nowrap">
+                    <td className="py-4 px-4 text-right font-bold text-red-600 whitespace-nowrap">
                       {item.type === "expense"
                         ? `-${formatRupiah(item.amount)}`
                         : "—"}
@@ -881,12 +962,16 @@ export function AdminKeuanganTab({
 // ======================================================
 interface AdminLiveChatTabProps {
   onCreateRentalFromChat?: (conversationId: string) => void;
+  onUnreadCountChange?: (count: number) => void;
 }
 
 const CATALOG_TAG_REGEX =
   /^\[KATALOG_PRODUK\]([\s\S]*?)\[\/KATALOG_PRODUK\]\n?([\s\S]*)$/;
 
-export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
+export function AdminLiveChatTab({
+  onUnreadCountChange,
+}: AdminLiveChatTabProps) {
+  const [showStatsPage, setShowStatsPage] = useState(false);
   const [conversations, setConversations] = useState<AdminChatConversation[]>(
     []
   );
@@ -901,58 +986,180 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
   const [confirmToggleConv, setConfirmToggleConv] =
     useState<AdminChatConversation | null>(null);
   const [togglingStatus, setTogglingStatus] = useState(false);
+  const [visitorIsTyping, setVisitorIsTyping] = useState(false);
+  const [unreadConvIds, setUnreadConvIds] = useState<Set<string>>(new Set());
+  const [incomingNotif, setIncomingNotif] = useState<string | null>(null);
+
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const seenVisitorMsgIdsRef = useRef<Set<string>>(new Set());
+  const initialMsgSyncedRef = useRef<boolean>(false);
+  const typingChannelRef = useRef<ReturnType<
+    ReturnType<typeof createClient>["channel"]
+  > | null>(null);
+  const adminTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const visitorTypingClearRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const loadConversationsAndSurveys = useCallback(async () => {
     try {
       const [convRes, surveyRes] = await Promise.all([
-        fetch("/api/chat-conversations").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/customer-surveys").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/chat-conversations", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/customer-surveys", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
       ]);
 
       if (convRes?.success && Array.isArray(convRes.data)) {
-        setConversations(convRes.data);
-        if (!selectedConvId && convRes.data.length > 0) {
-          setSelectedConvId(convRes.data[0].id);
+        const sortedConvs: AdminChatConversation[] = [...convRes.data].sort(
+          (a, b) =>
+            new Date(b.updated_at || b.created_at).getTime() -
+            new Date(a.updated_at || a.created_at).getTime()
+        );
+        setConversations(sortedConvs);
+        if (!selectedConvId && sortedConvs.length > 0) {
+          setSelectedConvId(sortedConvs[0].id);
         }
       }
       if (surveyRes?.success && Array.isArray(surveyRes.data)) {
         setSurveys(surveyRes.data);
       }
+
+      // Check unread visitor messages across all conversations
+      const supabase = createClient();
+      const { data: unreadRows } = await supabase
+        .from("chat_messages")
+        .select("id, conversation_id")
+        .eq("sender_type", "visitor")
+        .eq("is_read", false);
+
+      if (Array.isArray(unreadRows)) {
+        const nextUnreadSet = new Set<string>();
+        unreadRows.forEach((row) => {
+          if (row.conversation_id && row.conversation_id !== selectedConvId) {
+            nextUnreadSet.add(row.conversation_id);
+          }
+        });
+        setUnreadConvIds(nextUnreadSet);
+        onUnreadCountChange?.(nextUnreadSet.size);
+      }
     } catch {
       // Ignore network errors
     }
-  }, [selectedConvId]);
+  }, [selectedConvId, onUnreadCountChange]);
 
-  const loadConversationMessages = useCallback(async (convId: string) => {
-    try {
-      const res = await fetch(`/api/chat-conversations/${convId}`);
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.success && Array.isArray(json.data?.messages)) {
-        const msgs: AdminChatMessage[] = json.data.messages;
-        setMessages(msgs);
+  const loadConversationMessages = useCallback(
+    async (convId: string) => {
+      try {
+        const res = await fetch(`/api/chat-conversations/${convId}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data?.messages)) {
+          const sortedMsgs: AdminChatMessage[] = [...json.data.messages].sort(
+            (a, b) =>
+              new Date(a.created_at).getTime() -
+              new Date(b.created_at).getTime()
+          );
 
-        // Mark unread visitor messages as read
-        const unreadVisitorMsgs = msgs.filter(
-          (m) => m.sender_type === "visitor" && !m.is_read
-        );
-        for (const um of unreadVisitorMsgs) {
-          fetch(`/api/chat-messages/${um.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ is_read: true }),
-          }).catch(() => {});
+          // Sound + visual notification when a new visitor message arrives
+          const visitorMsgs = sortedMsgs.filter(
+            (m) => m.sender_type === "visitor"
+          );
+          if (!initialMsgSyncedRef.current) {
+            visitorMsgs.forEach((m) => seenVisitorMsgIdsRef.current.add(m.id));
+            initialMsgSyncedRef.current = true;
+          } else {
+            const newlyArrived = visitorMsgs.filter(
+              (m) => !seenVisitorMsgIdsRef.current.has(m.id)
+            );
+            if (newlyArrived.length > 0) {
+              newlyArrived.forEach((m) =>
+                seenVisitorMsgIdsRef.current.add(m.id)
+              );
+              playChatNotificationSound();
+              setVisitorIsTyping(false);
+              setIncomingNotif("Pesan baru masuk dari pengunjung Live Chat");
+              setTimeout(() => {
+                setIncomingNotif((prev) =>
+                  prev === "Pesan baru masuk dari pengunjung Live Chat"
+                    ? null
+                    : prev
+                );
+              }, 3500);
+            }
+          }
+
+          setMessages(sortedMsgs);
+
+          // Mark unread visitor messages as read
+          const unreadVisitorMsgs = sortedMsgs.filter(
+            (m) => m.sender_type === "visitor" && !m.is_read
+          );
+          if (unreadVisitorMsgs.length > 0) {
+            await Promise.all(
+              unreadVisitorMsgs.map((um) =>
+                fetch(`/api/chat-messages/${um.id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ is_read: true }),
+                }).catch(() => {})
+              )
+            );
+            setUnreadConvIds((prev) => {
+              const next = new Set(prev);
+              next.delete(convId);
+              onUnreadCountChange?.(next.size);
+              return next;
+            });
+          }
         }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
-    }
-  }, []);
+    },
+    [onUnreadCountChange]
+  );
 
   useEffect(() => {
     loadConversationsAndSurveys();
   }, [loadConversationsAndSurveys]);
+
+  // Reset initial sync marker when switching conversation so switching doesn't replay chime
+  useEffect(() => {
+    initialMsgSyncedRef.current = false;
+    setVisitorIsTyping(false);
+  }, [selectedConvId]);
+
+  // Broadcast admin typing state to visitor
+  const emitAdminTyping = useCallback((isTyping: boolean) => {
+    if (!typingChannelRef.current) return;
+    typingChannelRef.current
+      .send({
+        type: "broadcast",
+        event: "typing",
+        payload: { role: "admin", isTyping },
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleAdminReplyChange(val: string) {
+    setReplyText(val);
+    emitAdminTyping(val.trim().length > 0);
+    if (adminTypingTimeoutRef.current) {
+      clearTimeout(adminTypingTimeoutRef.current);
+    }
+    if (val.trim().length > 0) {
+      adminTypingTimeoutRef.current = setTimeout(() => {
+        emitAdminTyping(false);
+      }, 2200);
+    }
+  }
 
   useEffect(() => {
     if (!selectedConvId) return;
@@ -976,19 +1183,50 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
       )
       .subscribe();
 
+    const typingChannel = supabase
+      .channel(`typing-room-${selectedConvId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload?.role === "visitor") {
+          const active = Boolean(payload?.isTyping);
+          setVisitorIsTyping(active);
+          if (visitorTypingClearRef.current) {
+            clearTimeout(visitorTypingClearRef.current);
+          }
+          if (active) {
+            visitorTypingClearRef.current = setTimeout(() => {
+              setVisitorIsTyping(false);
+            }, 3200);
+          }
+        }
+      })
+      .subscribe();
+
+    typingChannelRef.current = typingChannel;
+
     const interval = setInterval(() => {
       loadConversationMessages(selectedConvId);
-    }, 5000);
+      loadConversationsAndSurveys();
+    }, 4500);
 
     return () => {
       clearInterval(interval);
+      if (adminTypingTimeoutRef.current) {
+        clearTimeout(adminTypingTimeoutRef.current);
+      }
+      if (visitorTypingClearRef.current) {
+        clearTimeout(visitorTypingClearRef.current);
+      }
+      typingChannelRef.current = null;
       supabase.removeChannel(channel);
+      supabase.removeChannel(typingChannel);
     };
   }, [selectedConvId, loadConversationMessages, loadConversationsAndSurveys]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length]);
+  }, [messages.length, visitorIsTyping]);
 
   const selectedConv = conversations.find((c) => c.id === selectedConvId);
   const selectedSurvey = surveys.find(
@@ -1003,6 +1241,7 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
     e.preventDefault();
     if (!selectedConvId || !replyText.trim() || sending) return;
 
+    emitAdminTyping(false);
     setSending(true);
     const text = replyText.trim();
     setReplyText("");
@@ -1018,7 +1257,13 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
       });
       const json = await res.json();
       if (res.ok && json.success && json.data) {
-        setMessages((prev) => [...prev, json.data]);
+        setMessages((prev) =>
+          [...prev, json.data].sort(
+            (a, b) =>
+              new Date(a.created_at).getTime() -
+              new Date(b.created_at).getTime()
+          )
+        );
         loadConversationsAndSurveys();
       } else {
         setReplyText(text);
@@ -1030,13 +1275,15 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
     }
   }
 
-  function handleToggleConversationStatus(conv: AdminChatConversation) {
-    setConfirmToggleConv(conv);
+  async function handleToggleConversationStatus(conv: AdminChatConversation) {
+    if (conv.status === "open") {
+      setConfirmToggleConv(conv);
+      return;
+    }
+    await runToggleConversationStatus(conv);
   }
 
-  async function executeToggleConversationStatus() {
-    if (!confirmToggleConv) return;
-    const conv = confirmToggleConv;
+  async function runToggleConversationStatus(conv: AdminChatConversation) {
     const nextStatus = conv.status === "open" ? "closed" : "open";
     setTogglingStatus(true);
     try {
@@ -1056,29 +1303,69 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
     }
   }
 
+  async function executeToggleConversationStatus() {
+    if (!confirmToggleConv) return;
+    await runToggleConversationStatus(confirmToggleConv);
+  }
+
+  if (showStatsPage) {
+    return (
+      <AdminSurveyStatsView
+        surveys={surveys}
+        onBack={() => setShowStatsPage(false)}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
-            Live Chat Concierge &amp; Survei Pengunjung
+    <div className="h-[calc(100dvh-7.5rem)] min-h-[520px] flex flex-col gap-4 overflow-hidden">
+      <NotificationPopup
+        message={incomingNotif}
+        type="info"
+        onClose={() => setIncomingNotif(null)}
+      />
+
+      {/* Compact Top Header */}
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F]">
+            Live Chat Concierge
           </h1>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#10B981]" />
+            </span>
+            <span>Realtime Aktif</span>
+          </span>
         </div>
 
-        <button
-          type="button"
-          onClick={loadConversationsAndSurveys}
-          className="self-start inline-flex items-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
-        >
-          <RefreshCwIcon className="h-3.5 w-3.5" />
-          <span>Muat Ulang Inbox</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowStatsPage(true)}
+            className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 py-2 text-[12px] font-semibold text-white shadow-xs shadow-[#0071E3]/25 transition-all cursor-pointer"
+          >
+            <BarChartIcon className="h-3.5 w-3.5" />
+            <span>Statistik &amp; Insight Survei ({surveys.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={loadConversationsAndSurveys}
+            className="inline-flex items-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+          >
+            <RefreshCwIcon className="h-3.5 w-3.5" />
+            <span>Muat Ulang</span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-        {/* Left Inbox List (4 cols) */}
-        <div className="lg:col-span-4 apple-card rounded-3xl bg-white p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F5F5F7]">
+      {/* Equal-Height 2-Column Workspace (Zero Page Scroll) */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Inbox List (4 cols — Exact Same Height as Right Panel) */}
+        <div className="lg:col-span-4 h-full min-h-0 apple-card rounded-3xl bg-white p-4 flex flex-col gap-3 overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-[#F5F5F7]">
             <span className="text-[12.5px] font-bold text-[#1D1D1F]">
               Daftar Percakapan ({filteredConversations.length})
             </span>
@@ -1088,7 +1375,7 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize ${
+                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize cursor-pointer ${
                     statusFilter === st
                       ? "bg-[#0071E3] text-white"
                       : "text-[#6E6E73]"
@@ -1100,7 +1387,7 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
             </div>
           </div>
 
-          <div className="space-y-2 max-h-[540px] overflow-y-auto custom-scrollbar pr-1">
+          <div className="flex-1 min-h-0 space-y-2 overflow-y-auto custom-scrollbar pr-1">
             {filteredConversations.length === 0 ? (
               <p className="py-10 text-center text-[12.5px] text-[#86868B]">
                 Belum ada percakapan masuk.
@@ -1109,28 +1396,42 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
               filteredConversations.map((c) => {
                 const sv = surveys.find((s) => s.conversation_id === c.id);
                 const active = selectedConvId === c.id;
+                const hasUnread = unreadConvIds.has(c.id);
                 return (
                   <button
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedConvId(c.id)}
-                    className={`w-full text-left rounded-2xl p-3.5 transition-all border ${
+                    className={`w-full text-left rounded-2xl p-3.5 transition-all border cursor-pointer ${
                       active
                         ? "border-[#0071E3] bg-[#E8F2FF]/50 shadow-2xs"
                         : "border-transparent bg-[#F5F5F7]/70 hover:bg-[#F5F5F7]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12.5px] font-bold text-[#1D1D1F]">
-                        {sv ? `${sv.pekerjaan} (${sv.domisili})` : `Visitor #${c.id.slice(0, 6)}`}
+                      <span className="inline-flex items-center gap-2 text-[12.5px] font-bold text-[#1D1D1F] truncate">
+                        {hasUnread && (
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-[#0071E3] shadow-xs" />
+                        )}
+                        <span className="truncate">
+                          {sv
+                            ? `${sv.pekerjaan} (${sv.domisili})`
+                            : `Visitor #${c.id.slice(0, 6)}`}
+                        </span>
                       </span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
+                        className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
                           c.status === "open"
                             ? "bg-emerald-50 text-emerald-700"
                             : "bg-gray-200 text-gray-600"
                         }`}
                       >
+                        {c.status === "open" && (
+                          <span className="relative flex h-1.5 w-1.5">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
+                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#10B981]" />
+                          </span>
+                        )}
                         {c.status}
                       </span>
                     </div>
@@ -1140,7 +1441,8 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
                         : "Belum mengisi survei"}
                     </p>
                     <p className="mt-1 text-[10px] text-[#86868B]">
-                      ID: #{c.id.slice(0, 8)} • {formatShortDateId(c.created_at)}
+                      ID: #{c.id.slice(0, 8)} •{" "}
+                      {formatChatDateTime(c.updated_at || c.created_at)}
                     </p>
                   </button>
                 );
@@ -1149,117 +1451,132 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
           </div>
         </div>
 
-        {/* Right Chat Window & Survey Info (8 cols) */}
-        <div className="lg:col-span-8 space-y-4">
+        {/* Right Chat Window (8 cols — Exact Same Height as Left Panel) */}
+        <div className="lg:col-span-8 h-full min-h-0 flex flex-col">
           {!selectedConv ? (
-            <div className="apple-card rounded-3xl bg-white p-12 text-center text-[13px] text-[#86868B]">
-              Pilih salah satu percakapan di sebelah kiri untuk membuka pesan dan hasil survei pengunjung.
+            <div className="h-full apple-card rounded-3xl bg-white p-12 flex items-center justify-center text-center text-[13px] text-[#86868B]">
+              Pilih salah satu percakapan di sebelah kiri untuk membuka pesan
+              dan hasil survei pengunjung.
             </div>
           ) : (
-            <>
-              {/* Visitor Survey Card */}
-              {selectedSurvey && (
-                <div className="apple-card rounded-3xl bg-white p-5 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-3 py-1 text-[10.5px] font-bold text-[#0071E3]">
-                        <ClipboardListIcon className="h-3.5 w-3.5" />
-                        <span>DATA SURVEI PENGUNJUNG</span>
-                      </span>
-                      <span className="text-[12px] font-semibold text-[#1D1D1F]">
-                        {selectedSurvey.jenis_kelamin} •{" "}
-                        {selectedSurvey.rentang_usia}
-                      </span>
+            <div className="h-full min-h-0 apple-card flex flex-col rounded-3xl bg-white overflow-hidden">
+              {/* Compact Sticky Chat & Survey Summary Header */}
+              <div className="shrink-0 px-5 py-3.5 border-b border-[#F5F5F7] bg-white space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[12px] font-bold text-[#0071E3]">
+                      {selectedSurvey
+                        ? getInitials(selectedSurvey.pekerjaan)
+                        : "V"}
                     </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleToggleConversationStatus(selectedConv)
-                        }
-                        className="rounded-full bg-[#F5F5F7] hover:bg-red-50 px-3.5 py-1.5 text-[11px] font-semibold text-[#6E6E73] hover:text-red-600 transition-colors cursor-pointer"
-                      >
-                        {selectedConv.status === "open"
-                          ? "Tutup Sesi"
-                          : "Buka Kembali"}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11.5px]">
-                    <div className="rounded-xl bg-[#F5F5F7] p-2.5">
-                      <p className="text-[9.5px] font-bold uppercase text-[#86868B]">
-                        DOMISILI
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-[#1D1D1F] truncate">
+                        {selectedSurvey
+                          ? `${selectedSurvey.pekerjaan} • ${selectedSurvey.domisili}`
+                          : `Visitor #${selectedConv.id.slice(0, 8)}`}
                       </p>
-                      <p className="inline-flex items-center gap-1.5 font-bold text-[#1D1D1F] mt-0.5">
-                        <MapPinIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-                        <span>{selectedSurvey.domisili}</span>
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[#F5F5F7] p-2.5">
-                      <p className="text-[9.5px] font-bold uppercase text-[#86868B]">
-                        PEKERJAAN
-                      </p>
-                      <p className="inline-flex items-center gap-1.5 font-bold text-[#1D1D1F] mt-0.5">
-                        <BriefcaseIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-                        <span>{selectedSurvey.pekerjaan}</span>
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[#F5F5F7] p-2.5">
-                      <p className="text-[9.5px] font-bold uppercase text-[#86868B]">
-                        PENGALAMAN
-                      </p>
-                      <p className="inline-flex items-center gap-1.5 font-bold text-[#1D1D1F] mt-0.5">
-                        <StarIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-                        <span>{selectedSurvey.pengalaman_sewa}</span>
-                      </p>
-                    </div>
-                    <div className="rounded-xl bg-[#F5F5F7] p-2.5">
-                      <p className="text-[9.5px] font-bold uppercase text-[#86868B]">
-                        TUJUAN SEWA
-                      </p>
-                      <p className="inline-flex items-center gap-1.5 font-bold text-[#0071E3] mt-0.5">
-                        <TargetIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-                        <span>{selectedSurvey.tujuan_penyewaan}</span>
-                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-[#6E6E73]">
+                        {selectedConv.status === "open" ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="relative flex h-2 w-2">
+                              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
+                              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#10B981]" />
+                            </span>
+                            <span>
+                              {visitorIsTyping
+                                ? "Sedang mengetik..."
+                                : "Sesi Aktif"}
+                            </span>
+                          </span>
+                        ) : (
+                          <span>Sesi Ditutup</span>
+                        )}
+                        {selectedSurvey && (
+                          <span>
+                            • {selectedSurvey.jenis_kelamin},{" "}
+                            {selectedSurvey.rentang_usia}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {selectedSurvey.tujuan_lainnya && (
-                    <p className="text-[11.5px] text-[#6E6E73] bg-[#F5F5F7]/70 rounded-xl px-3 py-2">
-                      <strong>Catatan Pengunjung:</strong>{" "}
-                      {selectedSurvey.tujuan_lainnya}
-                    </p>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleToggleConversationStatus(selectedConv)
+                    }
+                    className="rounded-full bg-[#F5F5F7] hover:bg-red-50 px-3.5 py-1.5 text-[11px] font-semibold text-[#6E6E73] hover:text-red-600 transition-colors cursor-pointer"
+                  >
+                    {selectedConv.status === "open"
+                      ? "Tutup Sesi"
+                      : "Buka Kembali"}
+                  </button>
                 </div>
-              )}
 
-              {/* Chat Thread Box */}
-              <div className="apple-card flex flex-col rounded-3xl bg-white overflow-hidden h-[460px]">
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-3.5">
-                  {messages.length === 0 ? (
-                    <p className="py-16 text-center text-[12.5px] text-[#86868B]">
-                      Belum ada pesan pada percakapan ini.
-                    </p>
-                  ) : (
-                    messages.map((m) => {
-                      const isAdmin = m.sender_type === "admin";
-                      const match = m.message.match(CATALOG_TAG_REGEX);
-                      let catalog: Record<string, string> | null = null;
-                      let text = m.message;
-                      if (match) {
-                        try {
-                          catalog = JSON.parse(match[1]);
-                          text = (match[2] || "").trim();
-                        } catch {
-                          // fallback raw
-                        }
+                {selectedSurvey && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
+                      <MapPinIcon className="h-3 w-3 text-[#0071E3]" />
+                      {selectedSurvey.domisili}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
+                      <StarIcon className="h-3 w-3 text-[#0071E3]" />
+                      {selectedSurvey.pengalaman_sewa}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-semibold text-[#0071E3]">
+                      <TargetIcon className="h-3 w-3 text-[#0071E3]" />
+                      {selectedSurvey.tujuan_penyewaan}
+                    </span>
+                    {selectedSurvey.tujuan_lainnya && (
+                      <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[#6E6E73] truncate max-w-xs">
+                        &ldquo;{selectedSurvey.tujuan_lainnya}&rdquo;
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Scrollable Messages Stream */}
+              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-3.5">
+                {messages.length === 0 ? (
+                  <p className="py-16 text-center text-[12.5px] text-[#86868B]">
+                    Belum ada pesan pada percakapan ini.
+                  </p>
+                ) : (
+                  messages.map((m, idx) => {
+                    const isAdmin = m.sender_type === "admin";
+                    const match = m.message.match(CATALOG_TAG_REGEX);
+                    let catalog: Record<string, string> | null = null;
+                    let text = m.message;
+                    if (match) {
+                      try {
+                        catalog = JSON.parse(match[1]);
+                        text = (match[2] || "").trim();
+                      } catch {
+                        // fallback raw
                       }
+                    }
 
-                      return (
+                    const msgDateKey = formatChatDateKey(m.created_at);
+                    const prevDateKey =
+                      idx > 0
+                        ? formatChatDateKey(messages[idx - 1].created_at)
+                        : "";
+                    const showDateDivider =
+                      msgDateKey && msgDateKey !== prevDateKey;
+
+                    return (
+                      <React.Fragment key={m.id}>
+                        {showDateDivider && (
+                          <div className="flex justify-center py-1">
+                            <span className="rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/60 px-3 py-0.5 text-[10.5px] font-semibold text-[#6E6E73]">
+                              {formatChatDateDivider(m.created_at)}
+                            </span>
+                          </div>
+                        )}
+
                         <div
-                          key={m.id}
                           className={`flex flex-col ${
                             isAdmin ? "items-end" : "items-start"
                           }`}
@@ -1305,40 +1622,49 @@ export function AdminLiveChatTab(_props: AdminLiveChatTabProps) {
                           </div>
                           <span className="mt-1 px-1 text-[10px] text-[#86868B]">
                             {isAdmin ? "Admin" : "Pengunjung"} •{" "}
-                            {new Date(m.created_at).toLocaleTimeString(
-                              "id-ID",
-                              { hour: "2-digit", minute: "2-digit" }
-                            )}
+                            {formatChatDateTime(m.created_at)}
                           </span>
                         </div>
-                      );
-                    })
-                  )}
-                  <div ref={messagesEndRef} />
-                </div>
+                      </React.Fragment>
+                    );
+                  })
+                )}
 
-                {/* Reply Input */}
-                <form
-                  onSubmit={handleSendReply}
-                  className="p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
-                >
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Ketik balasan Admin..."
-                    className="flex-1 rounded-full bg-white px-4 py-2.5 text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!replyText.trim() || sending}
-                    className="rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-40 px-5 py-2.5 text-[12.5px] font-semibold text-white"
-                  >
-                    Kirim
-                  </button>
-                </form>
+                {/* Animated Visitor Typing Bubble */}
+                {visitorIsTyping && (
+                  <div className="flex items-start gap-2">
+                    <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-xs bg-[#F5F5F7] border border-[#D2D2D7]/50 px-4 py-3">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce [animation-delay:-0.3s]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce [animation-delay:-0.15s]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce" />
+                    </div>
+                  </div>
+                )}
+
+                <div ref={messagesEndRef} />
               </div>
-            </>
+
+              {/* Reply Input */}
+              <form
+                onSubmit={handleSendReply}
+                className="shrink-0 p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
+              >
+                <input
+                  type="text"
+                  value={replyText}
+                  onChange={(e) => handleAdminReplyChange(e.target.value)}
+                  placeholder="Ketik balasan Admin..."
+                  className="flex-1 rounded-full bg-white px-4 py-2.5 text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!replyText.trim() || sending}
+                  className="rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-40 px-5 py-2.5 text-[12.5px] font-semibold text-white cursor-pointer"
+                >
+                  Kirim
+                </button>
+              </form>
+            </div>
           )}
         </div>
       </div>
@@ -1391,21 +1717,19 @@ export function AdminProfilTab({
   const [fullName, setFullName] = useState(admin.full_name || "");
   const [phone, setPhone] = useState(admin.phone || "");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirmProfileOpen, setConfirmProfileOpen] = useState(false);
   const [confirmPasswordOpen, setConfirmPasswordOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  function handleSaveProfile(e: React.FormEvent) {
+  async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!fullName.trim()) {
       setFeedback("⚠️ Nama lengkap admin wajib diisi.");
       return;
     }
-    setConfirmProfileOpen(true);
-  }
-
-  async function executeSaveProfile() {
     setSaving(true);
     setFeedback(null);
     try {
@@ -1426,14 +1750,18 @@ export function AdminProfilTab({
           full_name: fullName.trim(),
           phone: phone.trim() || null,
         });
+        if (phone.trim()) {
+          broadcastContactPhoneUpdate(phone.trim());
+        }
         setEditingProfile(false);
-        setFeedback("✓ Profil admin berhasil diperbarui.");
+        setFeedback(
+          "✓ Profil admin & nomor narahubung website berhasil diperbarui."
+        );
       }
     } catch {
       setFeedback("⚠️ Terjadi kesalahan saat menyimpan profil.");
     } finally {
       setSaving(false);
-      setConfirmProfileOpen(false);
     }
   }
 
@@ -1441,6 +1769,10 @@ export function AdminProfilTab({
     e.preventDefault();
     if (newPassword.length < 6) {
       setFeedback("⚠️ Kata sandi baru minimal 6 karakter.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setFeedback("⚠️ Konfirmasi kata sandi tidak cocok dengan sandi baru.");
       return;
     }
     setConfirmPasswordOpen(true);
@@ -1458,6 +1790,9 @@ export function AdminProfilTab({
         setFeedback(`⚠️ Gagal mengubah sandi: ${error.message}`);
       } else {
         setNewPassword("");
+        setConfirmPassword("");
+        setShowNewPass(false);
+        setShowConfirmPass(false);
         setChangingPassword(false);
         setFeedback("✓ Kata sandi berhasil diperbarui.");
       }
@@ -1480,9 +1815,6 @@ export function AdminProfilTab({
       <div className="apple-card rounded-[32px] bg-white p-8 sm:p-8 text-center space-y-4">
         <div className="relative mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#0071E3] to-[#00346B] text-2xl font-bold text-white shadow-lg">
           {getInitials(admin.full_name || admin.email)}
-          <span className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3] shadow-md border border-white">
-            <CameraIcon className="h-3.5 w-3.5" />
-          </span>
         </div>
 
         <div>
@@ -1568,38 +1900,103 @@ export function AdminProfilTab({
           </form>
         )}
 
-        {/* Inline Change Password Form */}
+        {/* Inline Change Password Form (2 Side-by-Side Fields + Eye Toggle) */}
         {changingPassword && (
           <form
             onSubmit={handleSavePassword}
             className="mt-6 pt-6 border-t border-[#F5F5F7] text-left space-y-4"
           >
-            <div>
-              <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
-                Kata Sandi Baru (Minimal 6 Karakter)
-              </label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Masukkan kata sandi baru..."
-                className="w-full rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 text-[13px]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
+                  Kata Sandi Baru (Min. 6 Karakter)
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewPass ? "text" : "password"}
+                    required
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi baru..."
+                    className="w-full rounded-xl bg-[#F5F5F7] pl-3.5 pr-10 py-2.5 text-[13px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPass((p) => !p)}
+                    aria-label={
+                      showNewPass ? "Sembunyikan sandi" : "Lihat sandi"
+                    }
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-[#6E6E73] hover:text-[#0071E3] transition-colors cursor-pointer"
+                  >
+                    {showNewPass ? (
+                      <EyeOffIcon className="h-4 w-4" />
+                    ) : (
+                      <EyeIcon className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
+                  Konfirmasi Kata Sandi Baru
+                </label>
+                <div className="relative">
+                  <input
+                    type={showConfirmPass ? "text" : "password"}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Ulangi kata sandi baru..."
+                    className={`w-full rounded-xl bg-[#F5F5F7] pl-3.5 pr-10 py-2.5 text-[13px] text-[#1D1D1F] border focus:bg-white focus:outline-none transition-all ${
+                      confirmPassword && confirmPassword !== newPassword
+                        ? "border-red-500"
+                        : "border-transparent focus:border-[#0071E3]"
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPass((p) => !p)}
+                    aria-label={
+                      showConfirmPass
+                        ? "Sembunyikan konfirmasi sandi"
+                        : "Lihat konfirmasi sandi"
+                    }
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-lg text-[#6E6E73] hover:text-[#0071E3] transition-colors cursor-pointer"
+                  >
+                    {showConfirmPass ? (
+                      <EyeOffIcon className="h-4 w-4" />
+                    ) : (
+                      <EyeIcon className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+                {confirmPassword && confirmPassword !== newPassword && (
+                  <p className="mt-1 text-[11px] font-medium text-red-600">
+                    Konfirmasi sandi belum cocok.
+                  </p>
+                )}
+              </div>
             </div>
+
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setChangingPassword(false)}
-                className="rounded-full bg-[#F5F5F7] px-4 py-2 text-[12px] font-semibold"
+                onClick={() => {
+                  setChangingPassword(false);
+                  setNewPassword("");
+                  setConfirmPassword("");
+                }}
+                className="rounded-full bg-[#F5F5F7] px-4 py-2 text-[12px] font-semibold cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-full bg-[#0071E3] text-white px-5 py-2 text-[12px] font-semibold"
+                className="rounded-full bg-[#0071E3] hover:bg-[#0077ED] text-white px-5 py-2 text-[12px] font-semibold cursor-pointer"
               >
                 {saving ? "Memperbarui..." : "Perbarui Sandi"}
               </button>
@@ -1661,18 +2058,6 @@ export function AdminProfilTab({
           <span>Keluar Sesi (Logout)</span>
         </button>
       </div>
-
-      <ConfirmActionModal
-        open={confirmProfileOpen}
-        title="Konfirmasi Simpan Profil Admin"
-        description={`Apakah Anda yakin ingin menyimpan perubahan nama profil "${fullName}" dan nomor telepon "${
-          phone || "-"
-        }"?`}
-        confirmText="Ya, Simpan Profil"
-        loading={saving}
-        onConfirm={executeSaveProfile}
-        onCancel={() => setConfirmProfileOpen(false)}
-      />
 
       <ConfirmActionModal
         open={confirmPasswordOpen}

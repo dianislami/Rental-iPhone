@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { BackButton } from "@/components/public/BackButton";
@@ -24,6 +24,13 @@ import {
   WhatsAppIcon,
 } from "@/components/ui/Icons";
 import { getColorHex } from "@/lib/public-data";
+import { useContactPhone } from "@/lib/use-contact-phone";
+import {
+  formatChatDateDivider,
+  formatChatDateKey,
+  formatChatDateTime,
+  playChatNotificationSound,
+} from "@/lib/chat-sound";
 
 interface ChatConversation {
   id: string;
@@ -156,7 +163,9 @@ function formatTime(iso: string) {
 }
 
 function LiveChatContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const { waLink } = useContactPhone();
   const unitIdParam = searchParams.get("unitId");
   const unitParam = searchParams.get("unit");
   const tipeParam = searchParams.get("tipe");
@@ -182,7 +191,6 @@ function LiveChatContent() {
   // Survey States
   const [surveyCompleted, setSurveyCompleted] = useState(false);
   const [submittingSurvey, setSubmittingSurvey] = useState(false);
-  const [confirmSurveyOpen, setConfirmSurveyOpen] = useState(false);
   const [confirmSwitchAnonOpen, setConfirmSwitchAnonOpen] = useState(false);
   const [switchingAnon, setSwitchingAnon] = useState(false);
 
@@ -211,8 +219,21 @@ function LiveChatContent() {
   const [messagesLoaded, setMessagesLoaded] = useState(false);
   const [inputMessage, setInputMessage] = useState("");
   const [sendingMessage, setSendingMessage] = useState(false);
+  const [adminIsTyping, setAdminIsTyping] = useState(false);
+  const [incomingNotif, setIncomingNotif] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const autoSentSignatureRef = useRef<string | null>(null);
+  const seenAdminMsgIdsRef = useRef<Set<string>>(new Set());
+  const initialMessagesSyncedRef = useRef<boolean>(false);
+  const typingChannelRef = useRef<ReturnType<
+    ReturnType<typeof createClient>["channel"]
+  > | null>(null);
+  const visitorTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const adminTypingClearRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -221,12 +242,40 @@ function LiveChatContent() {
   const fetchMessages = useCallback(async (convId: string) => {
     try {
       const res = await fetch(
-        `/api/chat-messages?conversation_id=${encodeURIComponent(convId)}`
+        `/api/chat-messages?conversation_id=${encodeURIComponent(convId)}`,
+        { cache: "no-store" }
       );
       if (!res.ok) return;
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
-        setMessages(json.data);
+        const sorted: ChatMessage[] = [...json.data].sort(
+          (a, b) =>
+            new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+
+        // Detect new incoming admin messages for sound & toast notification
+        const adminMsgs = sorted.filter((m) => m.sender_type === "admin");
+        if (!initialMessagesSyncedRef.current) {
+          adminMsgs.forEach((m) => seenAdminMsgIdsRef.current.add(m.id));
+          initialMessagesSyncedRef.current = true;
+        } else {
+          const newlyArrived = adminMsgs.filter(
+            (m) => !seenAdminMsgIdsRef.current.has(m.id)
+          );
+          if (newlyArrived.length > 0) {
+            newlyArrived.forEach((m) => seenAdminMsgIdsRef.current.add(m.id));
+            playChatNotificationSound();
+            setAdminIsTyping(false);
+            setIncomingNotif("Pesan baru masuk dari Admin iRent");
+            setTimeout(() => {
+              setIncomingNotif((prev) =>
+                prev === "Pesan baru masuk dari Admin iRent" ? null : prev
+              );
+            }, 3500);
+          }
+        }
+
+        setMessages(sorted);
       }
     } catch {
       // Ignore transient network errors
@@ -457,7 +506,32 @@ function LiveChatContent() {
     sendMessageToServer,
   ]);
 
-  // Realtime subscription + polling when surveyCompleted and conversation is open
+  // Broadcast visitor typing state via Supabase Realtime
+  const emitVisitorTyping = useCallback((isTyping: boolean) => {
+    if (!typingChannelRef.current) return;
+    typingChannelRef.current
+      .send({
+        type: "broadcast",
+        event: "typing",
+        payload: { role: "visitor", isTyping },
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleVisitorInputChange(val: string) {
+    setInputMessage(val);
+    emitVisitorTyping(val.trim().length > 0);
+    if (visitorTypingTimeoutRef.current) {
+      clearTimeout(visitorTypingTimeoutRef.current);
+    }
+    if (val.trim().length > 0) {
+      visitorTypingTimeoutRef.current = setTimeout(() => {
+        emitVisitorTyping(false);
+      }, 2200);
+    }
+  }
+
+  // Realtime subscription + typing broadcast + polling when surveyCompleted and conversation is open
   useEffect(() => {
     if (!surveyCompleted || !conversation?.id) return;
 
@@ -499,13 +573,43 @@ function LiveChatContent() {
       )
       .subscribe();
 
+    const typingChannel = supabase
+      .channel(`typing-room-${convId}`, {
+        config: { broadcast: { self: false } },
+      })
+      .on("broadcast", { event: "typing" }, ({ payload }) => {
+        if (payload?.role === "admin") {
+          const active = Boolean(payload?.isTyping);
+          setAdminIsTyping(active);
+          if (adminTypingClearRef.current) {
+            clearTimeout(adminTypingClearRef.current);
+          }
+          if (active) {
+            adminTypingClearRef.current = setTimeout(() => {
+              setAdminIsTyping(false);
+            }, 3200);
+          }
+        }
+      })
+      .subscribe();
+
+    typingChannelRef.current = typingChannel;
+
     const interval = setInterval(() => {
       fetchMessages(convId);
-    }, 4500);
+    }, 4000);
 
     return () => {
       clearInterval(interval);
+      if (visitorTypingTimeoutRef.current) {
+        clearTimeout(visitorTypingTimeoutRef.current);
+      }
+      if (adminTypingClearRef.current) {
+        clearTimeout(adminTypingClearRef.current);
+      }
+      typingChannelRef.current = null;
       supabase.removeChannel(channel);
+      supabase.removeChannel(typingChannel);
     };
   }, [surveyCompleted, conversation?.id, fetchMessages]);
 
@@ -513,7 +617,7 @@ function LiveChatContent() {
     if (surveyCompleted) {
       scrollToBottom();
     }
-  }, [messages.length, surveyCompleted, scrollToBottom]);
+  }, [messages.length, adminIsTyping, surveyCompleted, scrollToBottom]);
 
   // Handle logout if admin session conflicted with anonymous visitor
   function handleSwitchToAnonymous() {
@@ -533,8 +637,8 @@ function LiveChatContent() {
     }
   }
 
-  // Handle Survey Submission (Step 1: Validate & Open Confirmation Modal)
-  function handleSurveySubmit(e: React.FormEvent) {
+  // Handle Survey Submission directly without extra confirmation modal
+  async function handleSurveySubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!conversation?.id) return;
 
@@ -549,13 +653,6 @@ function LiveChatContent() {
       setErrorMsg("Mohon lengkapi seluruh 6 pertanyaan survei wajib di bawah.");
       return;
     }
-
-    setErrorMsg(null);
-    setConfirmSurveyOpen(true);
-  }
-
-  async function executeSurveySubmit() {
-    if (!conversation?.id) return;
 
     setSubmittingSurvey(true);
     setErrorMsg(null);
@@ -598,7 +695,6 @@ function LiveChatContent() {
       setErrorMsg("Terjadi kesalahan jaringan saat mengirim survei.");
     } finally {
       setSubmittingSurvey(false);
-      setConfirmSurveyOpen(false);
     }
   }
 
@@ -611,13 +707,30 @@ function LiveChatContent() {
     tujuanPenyewaan,
   ].filter(Boolean).length;
 
+  const isChatView =
+    !initializing && !nonAnonConflict && !isBlocked && surveyCompleted;
+
   return (
-    <div className="min-h-screen bg-[#F5F5F7] py-6 sm:py-10">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        {/* Back Button */}
-        <div className="mb-5 flex items-center justify-between">
-          <BackButton fallbackHref="/katalog" />
-        </div>
+    <div
+      className={
+        isChatView
+          ? "h-[calc(100dvh-3.5rem)] overflow-hidden bg-[#F5F5F7] py-3 sm:py-4 flex flex-col"
+          : "min-h-screen bg-[#F5F5F7] py-6 sm:py-10"
+      }
+    >
+      <div
+        className={
+          isChatView
+            ? "mx-auto max-w-5xl w-full flex-1 min-h-0 px-3 sm:px-6 flex flex-col"
+            : "mx-auto max-w-6xl px-4 sm:px-6 lg:px-8"
+        }
+      >
+        {/* Back Button (Only outside chat box when not in active chat view) */}
+        {!isChatView && (
+          <div className="mb-5 flex items-center justify-between">
+            <BackButton fallbackHref="/katalog" />
+          </div>
+        )}
 
         {/* TOP PAGE HEADER & STEP PROGRESS BAR (ONLY SHOWN DURING SURVEY) */}
         {!surveyCompleted && (
@@ -665,6 +778,11 @@ function LiveChatContent() {
           message={errorMsg}
           type="error"
           onClose={() => setErrorMsg(null)}
+        />
+        <NotificationPopup
+          message={incomingNotif}
+          type="info"
+          onClose={() => setIncomingNotif(null)}
         />
 
         {/* LOADING STATE */}
@@ -718,7 +836,7 @@ function LiveChatContent() {
               oleh Admin. Anda tetap dapat menghubungi kami melalui WhatsApp.
             </p>
             <a
-              href="https://wa.me/6281168908888"
+              href={waLink()}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 rounded-full bg-[#0071E3] px-6 py-3 text-[13px] font-semibold text-white"
@@ -972,35 +1090,73 @@ function LiveChatContent() {
           </div>
         ) : (
           /* ==========================================
-             PHASE 2: SINGLE UNIFIED REAL-TIME LIVE CHAT WINDOW
+             PHASE 2: SINGLE UNIFIED REAL-TIME LIVE CHAT WINDOW (ZERO PAGE SCROLL)
              ========================================== */
-          <div className="apple-card flex flex-col rounded-[32px] bg-white overflow-hidden h-[640px] border border-[#D2D2D7]/70 shadow-sm">
-            {/* Chat Window Top Bar */}
-            <div className="apple-glass px-5 sm:px-6 py-4 border-b border-[#D2D2D7]/60 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F5F5F7] p-1 border border-[#D2D2D7]/60">
+          <div className="apple-card flex flex-col flex-1 min-h-0 rounded-[28px] bg-white overflow-hidden border border-[#D2D2D7]/70 shadow-sm">
+            {/* Chat Window Top Bar (with Back Button inside!) */}
+            <div className="shrink-0 apple-glass px-4 sm:px-5 py-3.5 border-b border-[#D2D2D7]/60 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      typeof window !== "undefined" &&
+                      window.history.length > 1
+                    ) {
+                      router.back();
+                    } else {
+                      router.push("/katalog");
+                    }
+                  }}
+                  aria-label="Kembali"
+                  title="Kembali"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M19 12H5" />
+                    <path d="m12 19-7-7 7-7" />
+                  </svg>
+                </button>
+
+                <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5F5F7] p-1 border border-[#D2D2D7]/60">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/logo.png"
                     alt="iRent"
                     className="h-full w-full object-contain"
                   />
-                  <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white"></span>
                 </div>
                 <div>
-                  <p className="text-[14px] font-bold text-[#1D1D1F]">
+                  <p className="text-[14px] font-bold text-[#1D1D1F] leading-tight">
                     Admin iRent
                   </p>
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <span className="relative flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-[#10B981]" />
+                    </span>
+                    <span className="text-[11px] font-medium text-[#6E6E73]">
+                      {adminIsTyping ? "Sedang mengetik..." : "Online"}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <span className="rounded-full bg-[#E8F2FF] px-3 py-1 text-[10.5px] font-semibold text-[#0071E3]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-3 py-1 text-[10.5px] font-semibold text-[#0071E3]">
                 Live Chat
               </span>
             </div>
 
             {/* Chat Messages Scroll Container */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4 bg-[#FFFFFF]">
+            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-3.5 bg-[#FFFFFF]">
               {/* Welcome Automated Concierge Bubble */}
               <div className="flex items-start gap-2.5">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] p-1 border border-[#D2D2D7]/50">
@@ -1023,130 +1179,158 @@ function LiveChatContent() {
                 </div>
               </div>
 
-              {messages.map((msg) => {
+              {messages.map((msg, idx) => {
                 const isVisitor = msg.sender_type === "visitor";
                 const { catalog, text } = parseCatalogMessage(msg.message);
+                const msgDateKey = formatChatDateKey(msg.created_at);
+                const prevDateKey =
+                  idx > 0
+                    ? formatChatDateKey(messages[idx - 1].created_at)
+                    : "";
+                const showDateDivider = msgDateKey && msgDateKey !== prevDateKey;
 
                 return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${
-                      isVisitor ? "items-end" : "items-start"
-                    }`}
-                  >
+                  <React.Fragment key={msg.id}>
+                    {showDateDivider && (
+                      <div className="flex justify-center py-1.5">
+                        <span className="rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/60 px-3 py-0.5 text-[10.5px] font-semibold text-[#6E6E73]">
+                          {formatChatDateDivider(msg.created_at)}
+                        </span>
+                      </div>
+                    )}
+
                     <div
-                      className={`max-w-[85%] sm:max-w-[65%] rounded-2xl px-4 py-3 text-[13.5px] leading-relaxed ${
-                        isVisitor
-                          ? "rounded-br-xs bg-[#0071E3] text-white shadow-xs"
-                          : "rounded-bl-xs bg-[#F5F5F7] text-[#1D1D1F] border border-[#D2D2D7]/50"
+                      className={`flex flex-col ${
+                        isVisitor ? "items-end" : "items-start"
                       }`}
                     >
-                      {!isVisitor && (
-                        <p className="text-[10.5px] font-bold text-[#0071E3] mb-1">
-                          Admin iRent
-                        </p>
-                      )}
+                      <div
+                        className={`max-w-[85%] sm:max-w-[65%] rounded-2xl px-4 py-3 text-[13.5px] leading-relaxed ${
+                          isVisitor
+                            ? "rounded-br-xs bg-[#0071E3] text-white shadow-xs"
+                            : "rounded-bl-xs bg-[#F5F5F7] text-[#1D1D1F] border border-[#D2D2D7]/50"
+                        }`}
+                      >
+                        {!isVisitor && (
+                          <p className="text-[10.5px] font-bold text-[#0071E3] mb-1">
+                            Admin iRent
+                          </p>
+                        )}
 
-                      {/* Attached Product Catalog Card */}
-                      {catalog && (
-                        <div className="mb-2.5 rounded-xl bg-white text-[#1D1D1F] p-3 shadow-xs border border-black/5">
-                          <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#F5F5F7]">
-                            <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-[#0071E3]">
-                              KATALOG PRODUK PILIHAN
-                            </span>
-                            {catalog.unitId && (
-                              <Link
-                                href={`/katalog/${catalog.unitId}`}
-                                className="text-[10px] font-semibold text-[#0071E3] hover:underline"
-                              >
-                                Lihat Produk →
-                              </Link>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <div className="h-16 w-16 shrink-0 rounded-xl bg-[#F5F5F7] p-1.5 flex items-center justify-center overflow-hidden">
-                              <IphoneVisual
-                                model={catalog.tipe || catalog.unit}
-                                colorName={catalog.warna || "Titanium"}
-                                colorHex={getColorHex(catalog.warna || "")}
-                                imageUrl={catalog.image || null}
-                                variant="card"
-                                className="h-full w-full"
-                              />
+                        {/* Attached Product Catalog Card */}
+                        {catalog && (
+                          <div className="mb-2.5 rounded-xl bg-white text-[#1D1D1F] p-3 shadow-xs border border-black/5">
+                            <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#F5F5F7]">
+                              <span className="inline-flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-wider text-[#0071E3]">
+                                KATALOG PRODUK PILIHAN
+                              </span>
+                              {catalog.unitId && (
+                                <Link
+                                  href={`/katalog/${catalog.unitId}`}
+                                  className="text-[10px] font-semibold text-[#0071E3] hover:underline"
+                                >
+                                  Lihat Produk →
+                                </Link>
+                              )}
                             </div>
 
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[13px] font-bold text-[#1D1D1F] truncate">
-                                {catalog.unit}
-                              </p>
-
-                              <div className="mt-1 flex flex-wrap items-center gap-1">
-                                {catalog.storage && (
-                                  <span className="rounded bg-[#F5F5F7] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D1D1F]">
-                                    {catalog.storage}
-                                  </span>
-                                )}
-                                {catalog.warna && (
-                                  <span className="rounded bg-[#F5F5F7] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6E73]">
-                                    {catalog.warna}
-                                  </span>
-                                )}
-                                {catalog.durasi && (
-                                  <span className="rounded bg-[#E8F2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0071E3]">
-                                    Paket {catalog.durasi}
-                                  </span>
-                                )}
+                            <div className="flex items-center gap-3">
+                              <div className="h-16 w-16 shrink-0 rounded-xl bg-[#F5F5F7] p-1.5 flex items-center justify-center overflow-hidden">
+                                <IphoneVisual
+                                  model={catalog.tipe || catalog.unit}
+                                  colorName={catalog.warna || "Titanium"}
+                                  colorHex={getColorHex(catalog.warna || "")}
+                                  imageUrl={catalog.image || null}
+                                  variant="card"
+                                  className="h-full w-full"
+                                />
                               </div>
 
-                              {catalog.harga && (
-                                <p className="mt-1.5 text-[13.5px] font-bold text-[#0071E3]">
-                                  {catalog.harga}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[13px] font-bold text-[#1D1D1F] truncate">
+                                  {catalog.unit}
                                 </p>
-                              )}
+
+                                <div className="mt-1 flex flex-wrap items-center gap-1">
+                                  {catalog.storage && (
+                                    <span className="rounded bg-[#F5F5F7] px-1.5 py-0.5 text-[10px] font-semibold text-[#1D1D1F]">
+                                      {catalog.storage}
+                                    </span>
+                                  )}
+                                  {catalog.warna && (
+                                    <span className="rounded bg-[#F5F5F7] px-1.5 py-0.5 text-[10px] font-medium text-[#6E6E73]">
+                                      {catalog.warna}
+                                    </span>
+                                  )}
+                                  {catalog.durasi && (
+                                    <span className="rounded bg-[#E8F2FF] px-1.5 py-0.5 text-[10px] font-semibold text-[#0071E3]">
+                                      Paket {catalog.durasi}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {catalog.harga && (
+                                  <p className="mt-1.5 text-[13.5px] font-bold text-[#0071E3]">
+                                    {catalog.harga}
+                                  </p>
+                                )}
+                              </div>
                             </div>
+
+                            {(catalog.cabang || catalog.jadwal) && (
+                              <div className="mt-2.5 pt-2 border-t border-[#F5F5F7] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#6E6E73]">
+                                {catalog.cabang && (
+                                  <span>{catalog.cabang}</span>
+                                )}
+                                {catalog.jadwal && (
+                                  <span>{catalog.jadwal}</span>
+                                )}
+                              </div>
+                            )}
                           </div>
+                        )}
 
-                          {(catalog.cabang || catalog.jadwal) && (
-                            <div className="mt-2.5 pt-2 border-t border-[#F5F5F7] flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#6E6E73]">
-                              {catalog.cabang && (
-                                <span>{catalog.cabang}</span>
-                              )}
-                              {catalog.jadwal && (
-                                <span>{catalog.jadwal}</span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        {text && (
+                          <p className="whitespace-pre-wrap break-words">
+                            {text}
+                          </p>
+                        )}
+                      </div>
 
-                      {text && (
-                        <p className="whitespace-pre-wrap break-words">{text}</p>
-                      )}
+                      <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-[#86868B]">
+                        <span>{formatChatDateTime(msg.created_at)}</span>
+                        {isVisitor && (
+                          <span>• {msg.is_read ? "Dibaca" : "Terkirim"}</span>
+                        )}
+                      </div>
                     </div>
-
-                    <div className="mt-1 flex items-center gap-1.5 px-1 text-[10px] text-[#86868B]">
-                      <span>{formatTime(msg.created_at)}</span>
-                      {isVisitor && (
-                        <span>• {msg.is_read ? "Dibaca" : "Terkirim"}</span>
-                      )}
-                    </div>
-                  </div>
+                  </React.Fragment>
                 );
               })}
+
+              {/* Animated Admin Typing Bubble */}
+              {adminIsTyping && (
+                <div className="flex items-start gap-2">
+                  <div className="inline-flex items-center gap-1.5 rounded-2xl rounded-bl-xs bg-[#F5F5F7] border border-[#D2D2D7]/50 px-4 py-3">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce [animation-delay:-0.3s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce [animation-delay:-0.15s]" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3] animate-bounce" />
+                  </div>
+                </div>
+              )}
 
               <div ref={messagesEndRef} />
             </div>
 
             {/* Quick Question Chips */}
             {messages.length === 0 && !unitParam && (
-              <div className="px-5 py-2.5 bg-[#F5F5F7]/70 border-t border-[#D2D2D7]/40 flex items-center gap-2 overflow-x-auto no-scrollbar">
+              <div className="shrink-0 px-5 py-2 bg-[#F5F5F7]/70 border-t border-[#D2D2D7]/40 flex items-center gap-2 overflow-x-auto no-scrollbar">
                 {QUICK_MESSAGES.map((q) => (
                   <button
                     key={q}
                     type="button"
                     onClick={() => sendMessageToServer(q)}
-                    className="shrink-0 rounded-full bg-white hover:bg-[#E8F2FF] border border-[#D2D2D7]/70 hover:border-[#0071E3]/40 px-3 py-1 text-[11px] font-medium text-[#1D1D1F] hover:text-[#0071E3] transition-colors"
+                    className="shrink-0 rounded-full bg-white hover:bg-[#E8F2FF] border border-[#D2D2D7]/70 hover:border-[#0071E3]/40 px-3 py-1 text-[11px] font-medium text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
                   >
                     {q}
                   </button>
@@ -1156,24 +1340,25 @@ function LiveChatContent() {
 
             {/* Bottom Message Input Bar */}
             {conversation?.status === "closed" ? (
-              <div className="p-4 bg-[#F5F5F7] text-center text-[12.5px] text-[#6E6E73] border-t border-[#D2D2D7]/60">
+              <div className="shrink-0 p-4 bg-[#F5F5F7] text-center text-[12.5px] text-[#6E6E73] border-t border-[#D2D2D7]/60">
                 Percakapan ini telah ditutup oleh Admin.
               </div>
             ) : (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  emitVisitorTyping(false);
                   sendMessageToServer(inputMessage);
                 }}
-                className="p-3.5 sm:p-4 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
+                className="shrink-0 p-3 sm:p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
               >
                 <input
                   type="text"
                   value={inputMessage}
-                  onChange={(e) => setInputMessage(e.target.value)}
+                  onChange={(e) => handleVisitorInputChange(e.target.value)}
                   placeholder="Ketik pesan ke Admin iRent..."
                   maxLength={5000}
-                  className="flex-1 rounded-full bg-white px-4.5 py-3 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-[#D2D2D7]/80 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
+                  className="flex-1 rounded-full bg-white px-4.5 py-2.5 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-[#D2D2D7]/80 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
                 />
                 <button
                   type="submit"
@@ -1204,16 +1389,6 @@ function LiveChatContent() {
         )}
 
         <ConfirmActionModal
-          open={confirmSurveyOpen}
-          title="Konfirmasi Kirim Survei Pengunjung"
-          description="Apakah data survei singkat yang Anda pilih sudah sesuai? Setelah dikonfirmasi, ruang Live Chat akan langsung terbuka."
-          confirmText="Ya, Mulai Live Chat"
-          loading={submittingSurvey}
-          onConfirm={executeSurveySubmit}
-          onCancel={() => setConfirmSurveyOpen(false)}
-        />
-
-        <ConfirmActionModal
           open={confirmSwitchAnonOpen}
           variant="logout"
           title="Konfirmasi Beralih ke Sesi Pengunjung"
@@ -1233,7 +1408,7 @@ export default function LiveChatPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F5F5F7] py-16 text-center text-sm text-[#6E6E73]">
-          Memuat layanan Live Chat iRent Aceh...
+          Memuat layanan Live Chat iRent...
         </div>
       }
     >

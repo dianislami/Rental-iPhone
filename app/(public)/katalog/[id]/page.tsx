@@ -2,10 +2,11 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { BackButton } from "@/components/public/BackButton";
 import { GoogleMapsIcon, WhatsAppIcon } from "@/components/ui/Icons";
+import { useContactPhone } from "@/lib/use-contact-phone";
 import {
   Branch,
   IphoneUnit,
@@ -88,23 +89,23 @@ function formatFullIndonesianDate(key: string, todayKey: string): string {
 
 function DetailUnitContent() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   const unitId = params?.id || "";
+  const { waLink } = useContactPhone();
 
   const [unit, setUnit] = useState<IphoneUnit | null>(null);
-  const [siblingUnits, setSiblingUnits] = useState<IphoneUnit[]>([]);
   const [branch, setBranch] = useState<Branch | null>(null);
+  const [bookedSlots, setBookedSlots] = useState<
+    Array<{
+      id: string;
+      tanggal_pengambilan: string;
+      tanggal_pengembalian: string;
+      status_sewa: "terjadwal" | "sedang_disewa";
+    }>
+  >([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const [selectedColor, setSelectedColor] = useState<{
-    name: string;
-    hex: string;
-    unitId?: string;
-  }>({
-    name: "",
-    hex: "#9A968E",
-  });
   const [selectedVariantIdx, setSelectedVariantIdx] = useState<number>(0);
+  const [showMobileDesc, setShowMobileDesc] = useState<boolean>(false);
 
   // Monthly Calendar States (initialized in useEffect on client)
   const [todayKey, setTodayKey] = useState<string>("");
@@ -131,19 +132,40 @@ function DetailUnitContent() {
     async function loadDetail() {
       setLoading(true);
       try {
-        const [detailRes, allIphonesRes, variantsRes, branchesRes] =
-          await Promise.all([
-            unitId
-              ? fetch(`/api/iphones/${unitId}`).then((r) =>
-                  r.ok ? r.json() : null
-                )
-              : Promise.resolve(null),
-            fetch("/api/iphones").then((r) => (r.ok ? r.json() : null)),
-            fetch("/api/price-variants").then((r) => (r.ok ? r.json() : null)),
-            fetch("/api/branches").then((r) => (r.ok ? r.json() : null)),
-          ]);
+        const [
+          detailRes,
+          allIphonesRes,
+          variantsRes,
+          branchesRes,
+          availabilityRes,
+        ] = await Promise.all([
+          unitId
+            ? fetch(`/api/iphones/${unitId}`, { cache: "no-store" }).then((r) =>
+                r.ok ? r.json() : null
+              )
+            : Promise.resolve(null),
+          fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+            r.ok ? r.json() : null
+          ),
+          fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
+            r.ok ? r.json() : null
+          ),
+          fetch("/api/branches", { cache: "no-store" }).then((r) =>
+            r.ok ? r.json() : null
+          ),
+          unitId
+            ? fetch(`/api/iphones/${unitId}/availability`, {
+                cache: "no-store",
+              }).then((r) => (r.ok ? r.json() : null))
+            : Promise.resolve(null),
+        ]);
 
         if (!isMounted) return;
+
+        const loadedSlots = Array.isArray(availabilityRes?.data)
+          ? availabilityRes.data
+          : [];
+        setBookedSlots(loadedSlots);
 
         const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
           ? variantsRes.data
@@ -167,21 +189,6 @@ function DetailUnitContent() {
         if (targetRawUnit) {
           const enriched = enrichIphoneUnit(targetRawUnit, allVariants);
           setUnit(enriched);
-          setSelectedColor({
-            name: enriched.warna,
-            hex: enriched.color_hex || getColorHex(enriched.warna),
-            unitId: enriched.id,
-          });
-
-          // Find sibling units of the same tipe from database for color switching
-          const siblings = rawIphones
-            .filter(
-              (u) =>
-                u.status !== "nonaktif" &&
-                u.tipe.toLowerCase() === enriched.tipe.toLowerCase()
-            )
-            .map((u) => enrichIphoneUnit(u, allVariants));
-          setSiblingUnits(siblings);
 
           // Select primary variant (e.g. 1 Hari / 24 Jam or first active variant)
           const vars = enriched.variants || [];
@@ -219,30 +226,38 @@ function DetailUnitContent() {
     };
   }, [unitId]);
 
-  // Distinct colors from database sibling units of the same model/tipe
-  const availableColors = useMemo(() => {
-    if (!unit) return [];
-    const map = new Map<
-      string,
-      { name: string; hex: string; unitId: string }
-    >();
-    map.set(unit.warna.toLowerCase(), {
-      name: unit.warna,
-      hex: unit.color_hex || getColorHex(unit.warna),
-      unitId: unit.id,
-    });
-    siblingUnits.forEach((sib) => {
-      const key = sib.warna.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, {
-          name: sib.warna,
-          hex: sib.color_hex || getColorHex(sib.warna),
-          unitId: sib.id,
-        });
+  // Helper to check if a dateKey falls within any active/reserved rental period
+  const isDateBooked = React.useCallback(
+    (dateKey: string) => {
+      if (!dateKey) return false;
+      return bookedSlots.some(
+        (slot) =>
+          slot.tanggal_pengambilan &&
+          slot.tanggal_pengembalian &&
+          dateKey >= slot.tanggal_pengambilan &&
+          dateKey <= slot.tanggal_pengembalian
+      );
+    },
+    [bookedSlots]
+  );
+
+  // If the initially selected date is already booked, advance to the nearest available date
+  useEffect(() => {
+    if (!todayKey || bookedSlots.length === 0) return;
+    if (selectedDateKey && !isDateBooked(selectedDateKey)) return;
+
+    const cursor = parseDateKey(todayKey);
+    for (let i = 0; i < 60; i++) {
+      const candidate = toDateKey(cursor);
+      if (!isDateBooked(candidate)) {
+        setSelectedDateKey(candidate);
+        setViewYear(cursor.getFullYear());
+        setViewMonth(cursor.getMonth());
+        return;
       }
-    });
-    return Array.from(map.values());
-  }, [unit, siblingUnits]);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+  }, [todayKey, bookedSlots, selectedDateKey, isDateBooked]);
 
   // Build full monthly calendar cells for (viewYear, viewMonth)
   const monthlyCells = useMemo(() => {
@@ -257,6 +272,7 @@ function DetailUnitContent() {
       dayNumber: number | null;
       isPast: boolean;
       isToday: boolean;
+      isBooked: boolean;
       status: "available" | "reserved";
     }> = [];
 
@@ -266,6 +282,7 @@ function DetailUnitContent() {
         dayNumber: null,
         isPast: true,
         isToday: false,
+        isBooked: false,
         status: "available",
       });
     }
@@ -277,18 +294,20 @@ function DetailUnitContent() {
       const key = toDateKey(d);
       const isPast = Boolean(todayKey && key < todayKey);
       const isToday = key === todayKey;
+      const booked = isDateBooked(key);
 
       cells.push({
         dateKey: key,
         dayNumber: day,
         isPast,
         isToday,
-        status: isUnitActive ? "available" : "reserved",
+        isBooked: booked,
+        status: isUnitActive && !booked ? "available" : "reserved",
       });
     }
 
     return cells;
-  }, [viewYear, viewMonth, todayKey, unit]);
+  }, [viewYear, viewMonth, todayKey, unit, isDateBooked]);
 
   const canGoPrevMonth =
     viewYear > minYear || (viewYear === minYear && viewMonth > minMonth);
@@ -313,10 +332,11 @@ function DetailUnitContent() {
   }
 
   function selectQuickOffset(daysFromToday: number) {
-    if (!todayKey) return;
+    if (!todayKey || (unit && unit.status !== "aktif")) return;
     const base = parseDateKey(todayKey);
     base.setDate(base.getDate() + daysFromToday);
     const key = toDateKey(base);
+    if (isDateBooked(key)) return;
     setSelectedDateKey(key);
     setViewYear(base.getFullYear());
     setViewMonth(base.getMonth());
@@ -389,12 +409,13 @@ function DetailUnitContent() {
   const branchAlamat = branch?.alamat || `Hub Resmi iRent ${branchKota}`;
 
   // Pass rich product metadata to /live-chat so it can auto-send a Shopee-style product card
+  const unitColorHex = unit.color_hex || getColorHex(unit.warna);
   const queryParams = new URLSearchParams({
     unitId: unit.id,
     unit: unit.nama_unit,
     tipe: unit.tipe,
     storage: unit.storage,
-    warna: selectedColor.name || unit.warna,
+    warna: unit.warna,
     baterai: unit.battery_health,
     durasi: activeVariant?.nama_varian || "Harian",
     harga: effectivePrice ? formatRupiah(effectivePrice) : "Hubungi Kami",
@@ -404,6 +425,644 @@ function DetailUnitContent() {
   });
 
   const liveChatBookingUrl = `/live-chat?${queryParams.toString()}`;
+  const unitDescriptionText =
+    unit.deskripsi ||
+    `Unit resmi ${unit.nama_unit} kapasitas ${unit.storage} warna ${unit.warna} dengan kondisi baterai ${unit.battery_health}. Siap diambil di ${branchName}, ${branchKota}.`;
+
+  const studioCard = (
+    <div className="apple-card rounded-[28px] bg-white p-5 sm:p-6">
+      <div className="relative rounded-2xl bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF] p-6 h-72 sm:h-80 flex items-center justify-center overflow-hidden">
+        <IphoneVisual
+          model={unit.tipe || unit.nama_unit}
+          colorName={unit.warna}
+          colorHex={unitColorHex}
+          imageUrl={unit.image_url}
+          variant="detail"
+          className="h-full w-full"
+        />
+
+        <div className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-2 rounded-full bg-white/85 backdrop-blur-md px-3.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.07)] border border-white/90">
+          <span
+            className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15 shadow-inner ring-2 ring-white/80"
+            style={{ backgroundColor: unitColorHex }}
+          />
+          <span className="text-[12px] font-semibold text-[#1D1D1F]">
+            {unit.warna}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+
+  const specsSection = (
+    <div>
+      <div className="flex items-center justify-between mb-3 px-1">
+        <h2 className="text-[15px] font-bold text-[#1D1D1F]">
+          Spesifikasi Unit
+        </h2>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            TIPE SERI
+          </p>
+          <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
+            {unit.tipe}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            PENYIMPANAN
+          </p>
+          <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
+            {unit.storage}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            KONDISI BATERAI
+          </p>
+          <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
+            {unit.battery_health} Peak
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            WARNA BODI
+          </p>
+          <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
+            {unit.warna}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            STATUS UNIT
+          </p>
+          <p
+            className={`mt-1 text-[14px] font-bold capitalize ${
+              unit.status === "perawatan"
+                ? "text-amber-700"
+                : unit.status === "nonaktif"
+                ? "text-red-600"
+                : "text-emerald-700"
+            }`}
+          >
+            {unit.status === "aktif"
+              ? "Siap Sewa"
+              : unit.status === "perawatan"
+              ? "Perawatan"
+              : "Nonaktif"}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
+            LOKASI CABANG
+          </p>
+          <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
+            {branchKota}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
+  const summaryCard = (
+    <div className="apple-card rounded-[28px] bg-white p-6 border-2 border-[#0071E3]/20">
+      <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#F5F5F7]">
+        <div>
+          <p className="text-[11px] font-medium text-[#86868B]">
+            Ringkasan Pemesanan
+          </p>
+          <h3 className="text-[17px] font-bold text-[#1D1D1F] mt-0.5">
+            {unit.nama_unit}
+            {activeVariant ? ` (${activeVariant.nama_varian})` : ""}
+          </h3>
+        </div>
+        <div className="text-right">
+          <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#0071E3]">
+            HARGA TOTAL
+          </p>
+          {activeVariant &&
+            isPromoValid(activeVariant) &&
+            Number(activeVariant.harga) > effectivePrice && (
+              <div className="flex items-center justify-end gap-1.5 mt-0.5">
+                <span className="text-[12px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
+                  {formatRupiah(Number(activeVariant.harga))}
+                </span>
+                <span className="rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                  -
+                  {Math.round(
+                    ((Number(activeVariant.harga) - effectivePrice) /
+                      Number(activeVariant.harga)) *
+                      100
+                  )}
+                  %
+                </span>
+              </div>
+            )}
+          <p
+            className={`text-2xl font-bold tracking-tight ${
+              activeVariant && isPromoValid(activeVariant)
+                ? "text-[#0071E3]"
+                : "text-[#1D1D1F]"
+            }`}
+          >
+            {effectivePrice ? formatRupiah(effectivePrice) : "Hubungi Kami"}
+          </p>
+        </div>
+      </div>
+
+      <div className="py-4 space-y-2.5 text-[12.5px]">
+        <div className="flex items-center justify-between">
+          <span className="text-[#6E6E73]">Unit:</span>
+          <span className="font-semibold text-[#1D1D1F]">
+            {unit.nama_unit} {unit.storage} - {unit.warna}
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[#6E6E73]">Cabang Pengambilan:</span>
+          <span className="font-semibold text-[#1D1D1F]">{branchName}</span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[#6E6E73]">Jadwal Pengambilan:</span>
+          <span className="font-semibold text-[#0071E3]">
+            {selectedDateLabel} (09:00 - 22:00 WIB)
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2.5 pt-2">
+        <Link
+          href={liveChatBookingUrl}
+          className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] active:bg-[#0068D1] py-3.5 px-6 text-[13.5px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all duration-200 hover:scale-[1.01]"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          Konsultasi via Live Chat
+        </Link>
+
+        <a
+          href={waLink(
+            `Halo iRent, saya ingin menyewa ${unit.nama_unit} ${unit.storage} (${unit.warna}) paket ${
+              activeVariant?.nama_varian || "Harian"
+            } (${
+              effectivePrice ? formatRupiah(effectivePrice) : "-"
+            }) di ${branchName} untuk jadwal ${selectedDateLabel}.`
+          )}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] py-2.5 px-5 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors"
+        >
+          <WhatsAppIcon className="h-4 w-4" />
+          <span>Pesan via WhatsApp ↗</span>
+        </a>
+      </div>
+    </div>
+  );
+
+  const branchCard = (
+    <div className="apple-card rounded-[28px] bg-white p-6">
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-widest text-[#0071E3] flex items-center gap-1">
+            CABANG PENGAMBILAN
+          </p>
+          <h3 className="mt-1 text-[17px] font-bold text-[#1D1D1F]">
+            {branchName}
+          </h3>
+          {branchAlamat && (
+            <p className="mt-0.5 text-[12px] text-[#6E6E73]">{branchAlamat}</p>
+          )}
+        </div>
+
+        <span className="shrink-0 rounded-full bg-[#F5F5F7] px-3 py-1 text-[10.5px] font-semibold text-[#6E6E73]">
+          {branch?.unit_count ?? 1} Unit di Cabang
+        </span>
+      </div>
+
+      <div className="relative rounded-2xl apple-deep-blue-banner h-36 p-4 flex items-end justify-end overflow-hidden">
+        <a
+          href={
+            branch?.google_maps_url ||
+            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              `${branchName} ${branchAlamat} ${branchKota}`
+            )}`
+          }
+          target="_blank"
+          rel="noopener noreferrer"
+          className="relative z-10 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[11.5px] font-semibold text-[#0071E3] hover:bg-[#E8F2FF] transition-colors shadow-xs"
+        >
+          <GoogleMapsIcon className="h-3.5 w-3.5" />
+          <span>Buka di Google Maps ↗</span>
+        </a>
+      </div>
+    </div>
+  );
+
+  const renderTitleAndDesc = (collapsible: boolean) => (
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider border ${
+            unit.status === "perawatan"
+              ? "bg-amber-50 text-amber-700 border-amber-200/80"
+              : unit.status === "nonaktif"
+              ? "bg-red-50 text-red-700 border-red-200/80"
+              : "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+          }`}
+        >
+          <span
+            className={`h-2 w-2 rounded-full ${
+              unit.status === "perawatan"
+                ? "bg-amber-500"
+                : unit.status === "nonaktif"
+                ? "bg-red-500"
+                : "bg-emerald-500"
+            }`}
+          />
+          {unit.status === "perawatan"
+            ? "PERAWATAN"
+            : unit.status === "nonaktif"
+            ? "NONAKTIF"
+            : "TERSEDIA"}
+        </span>
+
+        {unit.highlight_badge && (
+          <span className="inline-flex items-center rounded-full bg-[#0071E3] px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider text-white shadow-xs">
+            {unit.highlight_badge}
+          </span>
+        )}
+      </div>
+
+      <h1 className="mt-2.5 text-3xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
+        {unit.nama_unit}
+      </h1>
+
+      {unit.status === "perawatan" && (
+        <div className="mt-3 rounded-2xl bg-amber-50 border border-amber-200/80 px-4 py-3 text-[12.5px] text-amber-800 font-medium">
+          Unit ini sedang dalam tahap{" "}
+          <strong>Perawatan / Pengecekan Teknis</strong> sehingga sementara
+          belum dapat dipilih pada kalender ketersediaan. Silakan hubungi tim
+          kami untuk rekomendasi unit pengganti yang tersedia.
+        </div>
+      )}
+
+      {unit.status === "nonaktif" && (
+        <div className="mt-3 rounded-2xl bg-red-50 border border-red-200/80 px-4 py-3 text-[12.5px] text-red-700 font-medium">
+          Unit ini sedang <strong>Nonaktif</strong> dan tidak tersedia untuk
+          penyewaan saat ini.
+        </div>
+      )}
+
+      {collapsible ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setShowMobileDesc((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-colors cursor-pointer"
+          >
+            <span>
+              {showMobileDesc ? "Sembunyikan Deskripsi" : "Lihat Deskripsi"}
+            </span>
+            <svg
+              className={`h-3.5 w-3.5 transition-transform duration-300 ${
+                showMobileDesc ? "rotate-180" : ""
+              }`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+
+          <div
+            className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              showMobileDesc
+                ? "grid-rows-[1fr] opacity-100 mt-2"
+                : "grid-rows-[0fr] opacity-0"
+            }`}
+          >
+            <div className="overflow-hidden">
+              <p className="rounded-2xl bg-white border border-[#D2D2D7]/60 p-4 text-[13.5px] leading-relaxed text-[#6E6E73]">
+                {unitDescriptionText}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#6E6E73]">
+          {unitDescriptionText}
+        </p>
+      )}
+    </div>
+  );
+
+  const pricingSection = (
+    <div>
+      <h2 className="text-[14px] font-bold text-[#1D1D1F] mb-3">
+        Pilih Durasi Sewa
+      </h2>
+
+      {variants.length === 0 ? (
+        <div className="rounded-2xl bg-white p-5 border border-[#D2D2D7]/70 text-sm text-[#6E6E73]">
+          Paket harga untuk unit ini belum ditambahkan oleh Admin. Silakan
+          hubungi Admin melalui tombol Live Chat untuk informasi tarif sewa.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {variants.map((v, idx) => {
+            const isSelected = idx === selectedVariantIdx;
+            const promoActive = isPromoValid(v);
+            const price = getEffectivePrice(v);
+            const discountPct =
+              promoActive && Number(v.harga) > price
+                ? Math.round(
+                    ((Number(v.harga) - price) / Number(v.harga)) * 100
+                  )
+                : 0;
+            const resolvedBadge =
+              v.badge?.trim() ||
+              (discountPct > 0 ? `Diskon ${discountPct}%` : "");
+
+            return (
+              <button
+                key={v.id || idx}
+                type="button"
+                onClick={() => setSelectedVariantIdx(idx)}
+                className={`relative text-left rounded-2xl p-4.5 transition-all duration-200 cursor-pointer ${
+                  promoActive ? "apple-promo-gradient" : "bg-white"
+                } ${
+                  isSelected
+                    ? "border-2 border-[#0071E3] shadow-[0_8px_28px_rgba(0,113,227,0.16)]"
+                    : promoActive
+                    ? "border border-[#0071E3]/28 hover:border-[#0071E3]/55"
+                    : "border border-[#D2D2D7]/70 hover:border-[#0071E3]/40"
+                }`}
+              >
+                {resolvedBadge && (
+                  <span className="absolute -top-2.5 right-3 rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[9.5px] font-bold text-white shadow-2xs">
+                    {resolvedBadge}
+                  </span>
+                )}
+
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-medium text-[#86868B]">
+                      {v.promo_description || "Harga Sewa"}
+                    </p>
+                    <p className="text-[16px] font-bold text-[#1D1D1F] mt-0.5">
+                      {v.nama_varian}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border ${
+                      isSelected
+                        ? "border-[#0071E3] bg-[#0071E3]"
+                        : "border-[#D2D2D7] bg-white/80"
+                    }`}
+                  >
+                    {isSelected && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    )}
+                  </span>
+                </div>
+
+                <div className="mt-4">
+                  {promoActive && Number(v.harga) > price && (
+                    <div className="flex items-center gap-1.5 mb-0.5">
+                      <span className="text-[11.5px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
+                        {formatRupiah(Number(v.harga))}
+                      </span>
+                      {discountPct > 0 && (
+                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0071E3]">
+                          -{discountPct}%
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <div className="flex items-baseline gap-1">
+                    <span
+                      className={`text-[18px] font-bold ${
+                        promoActive ? "text-[#0071E3]" : "text-[#1D1D1F]"
+                      }`}
+                    >
+                      {formatRupiah(price)}
+                    </span>
+                    <span className="text-[11px] text-[#86868B]">
+                      / {v.nama_varian.toLowerCase()}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const calendarSection = (
+    <div className="apple-card rounded-[28px] bg-white p-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 className="text-[15px] font-bold text-[#1D1D1F]">
+            Kalender Ketersediaan Unit
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#6E6E73]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#0071E3]"></span>
+            Tersedia
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-red-500"></span>
+            Disewa
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#D2D2D7]"></span>
+            Tidak Tersedia
+          </span>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-2xl bg-[#F5F5F7] px-3.5 py-2.5 mb-4 border border-[#D2D2D7]/50">
+        <button
+          type="button"
+          onClick={handlePrevMonth}
+          disabled={!canGoPrevMonth}
+          aria-label="Bulan Sebelumnya"
+          className={`flex h-8 w-8 items-center justify-center rounded-xl transition-all ${
+            canGoPrevMonth
+              ? "bg-white text-[#1D1D1F] hover:bg-[#0071E3] hover:text-white shadow-2xs"
+              : "text-[#86868B]/40 cursor-not-allowed"
+          }`}
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+          >
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
+        </button>
+
+        <div className="text-center">
+          <p className="text-[14px] font-bold tracking-tight text-[#1D1D1F]">
+            {MONTH_NAMES_ID[viewMonth]} {viewYear}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleNextMonth}
+          aria-label="Bulan Berikutnya"
+          className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#1D1D1F] hover:bg-[#0071E3] hover:text-white shadow-2xs transition-all"
+        >
+          <svg
+            className="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+          >
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {[
+          { label: "Hari Ini", offset: 0 },
+          { label: "Besok", offset: 1 },
+          { label: "3 Hari Lagi", offset: 3 },
+          { label: "Minggu Depan", offset: 7 },
+        ].map((shortcut) => {
+          const targetDate = todayKey ? parseDateKey(todayKey) : null;
+          if (targetDate) {
+            targetDate.setDate(targetDate.getDate() + shortcut.offset);
+          }
+          const targetKey = targetDate ? toDateKey(targetDate) : "";
+          const isShortcutBooked =
+            (unit && unit.status !== "aktif") ||
+            (targetKey ? isDateBooked(targetKey) : false);
+          const isActive = Boolean(
+            !isShortcutBooked && targetKey && selectedDateKey === targetKey
+          );
+
+          return (
+            <button
+              key={shortcut.label}
+              type="button"
+              disabled={isShortcutBooked}
+              onClick={() => selectQuickOffset(shortcut.offset)}
+              className={`rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-all ${
+                isShortcutBooked
+                  ? "bg-[#F5F5F7] text-[#86868B]/50 line-through cursor-not-allowed"
+                  : isActive
+                  ? "bg-[#0071E3] text-white shadow-2xs cursor-pointer"
+                  : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF] hover:text-[#0071E3] cursor-pointer"
+              }`}
+            >
+              {shortcut.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1.5 mb-2 text-center">
+        {DAY_HEADERS.map((dayName) => (
+          <div
+            key={dayName}
+            className="py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#86868B]"
+          >
+            {dayName}
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-7 gap-1.5">
+        {monthlyCells.map((cell, idx) => {
+          if (!cell.dateKey || cell.dayNumber === null) {
+            return <div key={`empty-${idx}`} className="h-11" />;
+          }
+
+          const isSelected =
+            cell.status === "available" && cell.dateKey === selectedDateKey;
+          const isDisabled = cell.isPast || cell.status === "reserved";
+
+          return (
+            <button
+              key={cell.dateKey}
+              type="button"
+              disabled={isDisabled}
+              title={
+                cell.isBooked
+                  ? "Tanggal ini sudah disewa / direservasi"
+                  : unit.status === "perawatan"
+                  ? "Unit sedang dalam perawatan"
+                  : cell.isPast
+                  ? "Tanggal sudah terlewat"
+                  : "Tersedia untuk disewa"
+              }
+              onClick={() => {
+                if (cell.dateKey) setSelectedDateKey(cell.dateKey);
+              }}
+              className={`relative flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
+                isSelected
+                  ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
+                  : cell.isBooked && !cell.isPast
+                  ? "bg-red-50 text-red-600/85 border border-red-200/80 line-through cursor-not-allowed"
+                  : isDisabled
+                  ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
+                  : cell.isToday
+                  ? "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/40 hover:bg-[#0071E3] hover:text-white cursor-pointer"
+                  : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] cursor-pointer"
+              }`}
+            >
+              <span>{cell.dayNumber}</span>
+              <span
+                className={`mt-0.5 h-1 w-1 rounded-full ${
+                  isSelected
+                    ? "bg-white"
+                    : cell.isBooked && !cell.isPast
+                    ? "bg-red-500"
+                    : isDisabled
+                    ? "bg-transparent"
+                    : "bg-[#0071E3]"
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 pt-3.5 border-t border-[#F5F5F7] flex items-center justify-between text-[12px]">
+        <span className="text-[#6E6E73]">Tanggal Terpilih:</span>
+        <span className="font-bold text-[#0071E3]">{selectedDateLabel}</span>
+      </div>
+    </div>
+  );
 
   return (
     <div className="flex flex-col bg-[#F5F5F7] min-h-screen">
@@ -414,521 +1073,30 @@ function DetailUnitContent() {
           <BackButton fallbackHref="/katalog" />
         </div>
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 items-start">
-          {/* LEFT COLUMN (6 cols) */}
+        {/* MOBILE / RESPONSIVE ORDER */}
+        <div className="flex flex-col gap-6 lg:hidden">
+          {studioCard}
+          {renderTitleAndDesc(true)}
+          {specsSection}
+          {pricingSection}
+          {calendarSection}
+          {summaryCard}
+          {branchCard}
+        </div>
+
+        {/* DESKTOP LANDSCAPE 2-COLUMN LAYOUT */}
+        <div className="hidden lg:grid lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-6 space-y-6">
-            {/* 1. Product Studio Card */}
-            <div className="apple-card rounded-[28px] bg-white p-6">
-
-              {/* Studio Display */}
-              <div className="rounded-2xl bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF] p-6 h-64 sm:h-72 flex items-center justify-center">
-                <IphoneVisual
-                  model={unit.tipe || unit.nama_unit}
-                  colorName={selectedColor.name || unit.warna}
-                  colorHex={selectedColor.hex || unit.color_hex}
-                  imageUrl={unit.image_url}
-                  variant="detail"
-                  className="h-full w-full"
-                />
-              </div>
-
-              {/* Interactive Color Swatches from Database */}
-              <div className="mt-5 flex flex-col items-center">
-                <p className="text-[12px] text-[#6E6E73]">
-                  Warna:{" "}
-                  <span className="font-semibold text-[#1D1D1F]">
-                    {selectedColor.name || unit.warna}
-                  </span>
-                </p>
-
-                <div className="mt-2.5 flex items-center gap-3">
-                  {availableColors.map((col) => {
-                    const isSelected =
-                      col.name.toLowerCase() ===
-                      (selectedColor.name || unit.warna).toLowerCase();
-                    return (
-                      <button
-                        key={col.name}
-                        type="button"
-                        onClick={() => {
-                          setSelectedColor(col);
-                          if (col.unitId && col.unitId !== unit.id) {
-                            router.push(`/katalog/${col.unitId}`);
-                          }
-                        }}
-                        title={col.name}
-                        className={`h-8 w-8 rounded-full p-0.5 transition-all ${
-                          isSelected
-                            ? "ring-2 ring-[#0071E3] ring-offset-2 scale-110"
-                            : "opacity-80 hover:opacity-100"
-                        }`}
-                      >
-                        <span
-                          className="block h-full w-full rounded-full border border-black/15 shadow-inner"
-                          style={{ backgroundColor: col.hex }}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Inspeksi Teknis & Spesifikasi (Real Database Fields) */}
-            <div>
-              <div className="flex items-center justify-between mb-3 px-1">
-                <h2 className="text-[15px] font-bold text-[#1D1D1F]">
-                  Spesifikasi Unit
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    TIPE SERI
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
-                    {unit.tipe}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    PENYIMPANAN
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
-                    {unit.storage}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    KONDISI BATERAI
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
-                    {unit.battery_health} Peak
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    WARNA BODI
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
-                    {unit.warna}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    STATUS UNIT
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F] capitalize">
-                    {unit.status === "aktif" ? "Siap Sewa" : unit.status}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-white p-4 border border-[#D2D2D7]/60">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                    LOKASI CABANG
-                  </p>
-                  <p className="mt-1 text-[14px] font-bold text-[#1D1D1F]">
-                    {branchKota}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Ringkasan Pemesanan Card */}
-            <div className="apple-card rounded-[28px] bg-white p-6 border-2 border-[#0071E3]/20">
-              <div className="flex items-start justify-between gap-4 pb-4 border-b border-[#F5F5F7]">
-                <div>
-                  <p className="text-[11px] font-medium text-[#86868B]">
-                    Ringkasan Pemesanan
-                  </p>
-                  <h3 className="text-[17px] font-bold text-[#1D1D1F] mt-0.5">
-                    {unit.nama_unit}
-                    {activeVariant ? ` (${activeVariant.nama_varian})` : ""}
-                  </h3>
-                </div>
-                <div className="text-right">
-                  <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#0071E3]">
-                    HARGA TOTAL
-                  </p>
-                  <p className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-                    {effectivePrice
-                      ? formatRupiah(effectivePrice)
-                      : "Hubungi Kami"}
-                  </p>
-                </div>
-              </div>
-
-              <div className="py-4 space-y-2.5 text-[12.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#6E6E73]">Unit:</span>
-                  <span className="font-semibold text-[#1D1D1F]">
-                    {unit.nama_unit} {unit.storage} -{" "}
-                    {selectedColor.name || unit.warna}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#6E6E73]">Cabang Pengambilan:</span>
-                  <span className="font-semibold text-[#1D1D1F]">
-                    {branchName}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#6E6E73]">Jadwal Pengambilan:</span>
-                  <span className="font-semibold text-[#0071E3]">
-                    {selectedDateLabel} (09:00 - 22:00 WIB)
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2.5 pt-2">
-                <Link
-                  href={liveChatBookingUrl}
-                  className="flex w-full items-center justify-center gap-2.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] active:bg-[#0068D1] py-3.5 px-6 text-[13.5px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all duration-200 hover:scale-[1.01]"
-                >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                  </svg>
-                  Konsultasi via Live Chat
-                </Link>
-
-                <a
-                  href={`https://wa.me/6281168908888?text=${encodeURIComponent(
-                    `Halo iRent Aceh, saya ingin menyewa ${unit.nama_unit} ${unit.storage} (${
-                      selectedColor.name || unit.warna
-                    }) paket ${
-                      activeVariant?.nama_varian || "Harian"
-                    } (${
-                      effectivePrice ? formatRupiah(effectivePrice) : "-"
-                    }) di ${branchName} untuk jadwal ${selectedDateLabel}.`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] py-2.5 px-5 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors"
-                >
-                  <WhatsAppIcon className="h-4 w-4" />
-                  <span>Pesan via WhatsApp ↗</span>
-                </a>
-              </div>
-            </div>
-
-            {/* 5. Cabang Pengambilan Card (Directly from database branch) */}
-            <div className="apple-card rounded-[28px] bg-white p-6">
-              <div className="flex items-start justify-between gap-3 mb-4">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#0071E3] flex items-center gap-1">
-                    CABANG PENGAMBILAN
-                  </p>
-                  <h3 className="mt-1 text-[17px] font-bold text-[#1D1D1F]">
-                    {branchName}
-                  </h3>
-                </div>
-
-                <span className="shrink-0 rounded-full bg-[#F5F5F7] px-3 py-1 text-[10.5px] font-semibold text-[#6E6E73]">
-                  {branch?.unit_count ?? 1} Unit di Cabang
-                </span>
-              </div>
-
-              {/* Store Visual Card */}
-              <div className="relative rounded-2xl apple-deep-blue-banner h-36 p-4 flex items-end justify-end overflow-hidden">
-
-                <a
-                  href={
-                    branch?.google_maps_url ||
-                    `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                      `${branchName} ${branchAlamat} ${branchKota}`
-                    )}`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="relative z-10 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[11.5px] font-semibold text-[#0071E3] hover:bg-[#E8F2FF] transition-colors shadow-xs"
-                >
-                  <GoogleMapsIcon className="h-3.5 w-3.5" />
-                  <span>Buka di Google Maps ↗</span>
-                </a>
-              </div>
-            </div>
+            {studioCard}
+            {specsSection}
+            {summaryCard}
+            {branchCard}
           </div>
 
-          {/* RIGHT COLUMN (6 cols) */}
           <div className="lg:col-span-6 space-y-6">
-            {/* 1. Title & Overview from Database */}
-            <div>
-              <h1 className="mt-2.5 text-3xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
-                {unit.nama_unit}
-              </h1>
-              <p className="mt-2.5 text-[14.5px] leading-relaxed text-[#6E6E73]">
-                {unit.deskripsi ||
-                  `Unit resmi ${unit.nama_unit} kapasitas ${unit.storage} warna ${unit.warna} dengan kondisi baterai ${unit.battery_health}. Siap diambil di ${branchName}, ${branchKota}.`}
-              </p>
-            </div>
-
-            {/* 2. Pilih Durasi Sewa (Directly from price_variants table) */}
-            <div>
-              <h2 className="text-[14px] font-bold text-[#1D1D1F] mb-3">
-                Pilih Durasi Sewa
-              </h2>
-
-              {variants.length === 0 ? (
-                <div className="rounded-2xl bg-white p-5 border border-[#D2D2D7]/70 text-sm text-[#6E6E73]">
-                  Paket harga untuk unit ini belum ditambahkan oleh Admin.
-                  Silakan hubungi Admin melalui tombol Live Chat untuk
-                  informasi tarif sewa.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {variants.map((v, idx) => {
-                    const isSelected = idx === selectedVariantIdx;
-                    const promoActive = isPromoValid(v);
-                    const price = getEffectivePrice(v);
-                    const resolvedBadge =
-                      v.badge?.trim() ||
-                      (promoActive && v.harga_promo
-                        ? `Diskon ${Math.round(((v.harga - v.harga_promo) / v.harga) * 100)}%`
-                        : "");
-
-                    return (
-                      <button
-                        key={v.id || idx}
-                        type="button"
-                        onClick={() => setSelectedVariantIdx(idx)}
-                        className={`relative text-left rounded-2xl p-4.5 transition-all duration-200 ${
-                          isSelected
-                            ? "bg-white border-2 border-[#0071E3] shadow-[0_8px_28px_rgba(0,113,227,0.14)]"
-                            : "bg-white border border-[#D2D2D7]/70 hover:border-[#0071E3]/40"
-                        }`}
-                      >
-                        {resolvedBadge && (
-                          <span className="absolute -top-2.5 right-3 rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[9.5px] font-bold text-white shadow-2xs">
-                            {resolvedBadge}
-                          </span>
-                        )}
-
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="text-[11px] font-medium text-[#86868B]">
-                              {v.promo_description || "Paket Sewa Resmi"}
-                            </p>
-                            <p className="text-[16px] font-bold text-[#1D1D1F] mt-0.5">
-                              {v.nama_varian}
-                            </p>
-                          </div>
-
-                          <span
-                            className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border ${
-                              isSelected
-                                ? "border-[#0071E3] bg-[#0071E3]"
-                                : "border-[#D2D2D7] bg-[#F5F5F7]"
-                            }`}
-                          >
-                            {isSelected && (
-                              <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                            )}
-                          </span>
-                        </div>
-
-                        <div className="mt-4">
-                          {promoActive && (
-                            <p className="text-[11px] line-through text-[#86868B]">
-                              {formatRupiah(v.harga)}
-                            </p>
-                          )}
-                          <div className="flex items-baseline gap-1">
-                            <span className="text-[18px] font-bold text-[#1D1D1F]">
-                              {formatRupiah(price)}
-                            </span>
-                            <span className="text-[11px] text-[#86868B]">
-                              / {v.nama_varian.toLowerCase()}
-                            </span>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 3. Ketersediaan Unit Real-Time (FULL MONTHLY CALENDAR) */}
-            <div className="apple-card rounded-[28px] bg-white p-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                <div>
-                  <h2 className="text-[15px] font-bold text-[#1D1D1F]">
-                    Kalender Ketersediaan Unit
-                  </h2>
-                  <p className="text-[11.5px] text-[#86868B]">
-                    Pilih tanggal pengambilan sewa pada kalender bulanan
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 text-[11px] font-medium text-[#6E6E73]">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#0071E3]"></span>
-                    Tersedia
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-[#D2D2D7]"></span>
-                    Tidak Tersedia
-                  </span>
-                </div>
-              </div>
-
-              {/* Month Navigation Header */}
-              <div className="flex items-center justify-between rounded-2xl bg-[#F5F5F7] px-3.5 py-2.5 mb-4 border border-[#D2D2D7]/50">
-                <button
-                  type="button"
-                  onClick={handlePrevMonth}
-                  disabled={!canGoPrevMonth}
-                  aria-label="Bulan Sebelumnya"
-                  className={`flex h-8 w-8 items-center justify-center rounded-xl transition-all ${
-                    canGoPrevMonth
-                      ? "bg-white text-[#1D1D1F] hover:bg-[#0071E3] hover:text-white shadow-2xs"
-                      : "text-[#86868B]/40 cursor-not-allowed"
-                  }`}
-                >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                  >
-                    <path d="M15 18l-6-6 6-6" />
-                  </svg>
-                </button>
-
-                <div className="text-center">
-                  <p className="text-[14px] font-bold tracking-tight text-[#1D1D1F]">
-                    {MONTH_NAMES_ID[viewMonth]} {viewYear}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleNextMonth}
-                  aria-label="Bulan Berikutnya"
-                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-[#1D1D1F] hover:bg-[#0071E3] hover:text-white shadow-2xs transition-all"
-                >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                  >
-                    <path d="M9 18l6-6-6-6" />
-                  </svg>
-                </button>
-              </div>
-
-              {/* Quick Date Shortcuts */}
-              <div className="flex flex-wrap items-center gap-2 mb-4">
-                {[
-                  { label: "Hari Ini", offset: 0 },
-                  { label: "Besok", offset: 1 },
-                  { label: "3 Hari Lagi", offset: 3 },
-                  { label: "Minggu Depan", offset: 7 },
-                ].map((shortcut) => {
-                  const targetDate = todayKey ? parseDateKey(todayKey) : null;
-                  if (targetDate) {
-                    targetDate.setDate(targetDate.getDate() + shortcut.offset);
-                  }
-                  const targetKey = targetDate ? toDateKey(targetDate) : "";
-                  const isActive = Boolean(
-                    targetKey && selectedDateKey === targetKey
-                  );
-
-                  return (
-                    <button
-                      key={shortcut.label}
-                      type="button"
-                      onClick={() => selectQuickOffset(shortcut.offset)}
-                      className={`rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-all ${
-                        isActive
-                          ? "bg-[#0071E3] text-white shadow-2xs"
-                          : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF] hover:text-[#0071E3]"
-                      }`}
-                    >
-                      {shortcut.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 7-Day Column Headers */}
-              <div className="grid grid-cols-7 gap-1.5 mb-2 text-center">
-                {DAY_HEADERS.map((dayName) => (
-                  <div
-                    key={dayName}
-                    className="py-1 text-[10.5px] font-bold uppercase tracking-wider text-[#86868B]"
-                  >
-                    {dayName}
-                  </div>
-                ))}
-              </div>
-
-              {/* Full Monthly Grid */}
-              <div className="grid grid-cols-7 gap-1.5">
-                {monthlyCells.map((cell, idx) => {
-                  if (!cell.dateKey || cell.dayNumber === null) {
-                    return <div key={`empty-${idx}`} className="h-11" />;
-                  }
-
-                  const isSelected = cell.dateKey === selectedDateKey;
-                  const isDisabled =
-                    cell.isPast || cell.status === "reserved";
-
-                  return (
-                    <button
-                      key={cell.dateKey}
-                      type="button"
-                      disabled={isDisabled}
-                      onClick={() => {
-                        if (cell.dateKey) setSelectedDateKey(cell.dateKey);
-                      }}
-                      className={`relative flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
-                        isSelected
-                          ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
-                          : isDisabled
-                          ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
-                          : cell.isToday
-                          ? "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/40 hover:bg-[#0071E3] hover:text-white"
-                          : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3]"
-                      }`}
-                    >
-                      <span>{cell.dayNumber}</span>
-                      <span
-                        className={`mt-0.5 h-1 w-1 rounded-full ${
-                          isSelected
-                            ? "bg-white"
-                            : isDisabled
-                            ? "bg-transparent"
-                            : "bg-[#0071E3]"
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Selected Date Footer Info */}
-              <div className="mt-4 pt-3.5 border-t border-[#F5F5F7] flex items-center justify-between text-[12px]">
-                <span className="text-[#6E6E73]">Tanggal Terpilih:</span>
-                <span className="font-bold text-[#0071E3]">
-                  {selectedDateLabel}
-                </span>
-              </div>
-            </div>
+            {renderTitleAndDesc(false)}
+            {pricingSection}
+            {calendarSection}
           </div>
         </div>
       </div>

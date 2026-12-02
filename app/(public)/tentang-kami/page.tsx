@@ -54,7 +54,13 @@ export default function TentangKamiPage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [totalUnits, setTotalUnits] = useState<number>(0);
   const [loadingBranches, setLoadingBranches] = useState<boolean>(true);
-  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [openFaqIndices, setOpenFaqIndices] = useState<number[]>([0]);
+
+  function toggleFaq(idx: number) {
+    setOpenFaqIndices((prev) =>
+      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
+    );
+  }
 
   useEffect(() => {
     let isMounted = true;
@@ -376,28 +382,29 @@ export default function TentangKamiPage() {
 
           <div className="space-y-3">
             {FAQ_ITEMS.map((item, idx) => {
-              const isOpen = openFaqIndex === idx;
+              const isOpen = openFaqIndices.includes(idx);
               return (
                 <div
                   key={item.q}
-                  className={`rounded-2xl border transition-all duration-200 ${
+                  className={`rounded-2xl border transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     isOpen
-                      ? "border-[#0071E3]/40 bg-[#F5F5F7]/60 shadow-2xs"
+                      ? "border-[#0071E3]/35 bg-[#F5F8FF]/70 shadow-[0_8px_24px_rgba(0,113,227,0.06)]"
                       : "border-[#D2D2D7]/60 bg-white hover:border-[#0071E3]/30"
                   }`}
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleFaq(idx)}
+                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left cursor-pointer"
                   >
                     <span className="text-[14px] font-semibold text-[#1D1D1F]">
                       {item.q}
                     </span>
                     <span
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-transform duration-200 ${
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         isOpen
-                          ? "rotate-180 bg-[#0071E3] text-white"
+                          ? "rotate-180 bg-[#0071E3] text-white shadow-xs shadow-[#0071E3]/25"
                           : "bg-[#E8F2FF] text-[#0071E3]"
                       }`}
                     >
@@ -415,11 +422,23 @@ export default function TentangKamiPage() {
                     </span>
                   </button>
 
-                  {isOpen && (
-                    <div className="px-5 pb-4.5 pt-0 text-[13px] leading-relaxed text-[#6E6E73]">
-                      {item.a}
+                  <div
+                    className={`grid transition-[grid-template-rows,opacity] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isOpen
+                        ? "grid-rows-[1fr] opacity-100"
+                        : "grid-rows-[0fr] opacity-0"
+                    }`}
+                  >
+                    <div className="overflow-hidden">
+                      <div
+                        className={`px-5 pb-4.5 pt-0 text-[13px] leading-relaxed text-[#6E6E73] transition-transform duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                          isOpen ? "translate-y-0" : "-translate-y-1.5"
+                        }`}
+                      >
+                        {item.a}
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}

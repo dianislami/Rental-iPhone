@@ -49,7 +49,7 @@ export async function GET() {
         total: data.length,
         data,
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
     console.error("GET IPHONES API ERROR:", error);

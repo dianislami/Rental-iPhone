@@ -3,10 +3,12 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Branch, IphoneUnit } from "@/lib/public-data";
+import { useContactPhone } from "@/lib/use-contact-phone";
 
 export function Footer() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [fleetUnits, setFleetUnits] = useState<IphoneUnit[]>([]);
+  const { displayPhone, waLink } = useContactPhone();
 
   useEffect(() => {
     let isMounted = true;
@@ -158,12 +160,12 @@ export function Footer() {
                   WhatsApp Admin iRent
                 </p>
                 <a
-                  href="https://wa.me/6281168908888"
+                  href={waLink()}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[#0071E3] hover:underline font-medium"
                 >
-                  +62 811-6890-8888
+                  {displayPhone}
                 </a>
               </div>
               <div>

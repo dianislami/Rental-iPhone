@@ -9,6 +9,9 @@ import React, {
 } from "react";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { createClient } from "@/lib/supabase/client";
+import { playChatNotificationSound } from "@/lib/chat-sound";
 import {
   ConfirmActionModal,
   NotificationPopup,
@@ -109,6 +112,8 @@ function AdminConsoleContent() {
   const [unitStatusFilter, setUnitStatusFilter] = useState<string>("all");
   const [unitSearch, setUnitSearch] = useState<string>("");
   const [unitPage, setUnitPage] = useState<number>(1);
+  const [unitPageSize, setUnitPageSize] = useState<string>("10");
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
 
   // Transaksi Tab States
   const [txBranchFilter, setTxBranchFilter] = useState<string>("all");
@@ -203,12 +208,24 @@ function AdminConsoleContent() {
         expensesRes,
         customersRes,
       ] = await Promise.all([
-        fetch("/api/branches").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/iphones").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/price-variants").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/rentals").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/expenses").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/customers").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/branches", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/rentals", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/expenses", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/customers", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
       ]);
 
       const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
@@ -262,6 +279,76 @@ function AdminConsoleContent() {
       fetchAllAdminData();
     }
   }, [admin, fetchAllAdminData]);
+
+  // Global Unread Chat Watcher & Sound/Toast Notification across all Admin Tabs
+  useEffect(() => {
+    if (!admin) return;
+    const supabase = createClient();
+    let mounted = true;
+
+    async function syncUnreadCount() {
+      try {
+        const { data } = await supabase
+          .from("chat_messages")
+          .select("conversation_id")
+          .eq("sender_type", "visitor")
+          .eq("is_read", false);
+        if (!mounted || !Array.isArray(data)) return;
+        const distinctConvs = new Set(
+          data.map((r) => r.conversation_id).filter(Boolean)
+        );
+        setUnreadChatCount(distinctConvs.size);
+      } catch {
+        // Ignore
+      }
+    }
+
+    syncUnreadCount();
+
+    const channel = supabase
+      .channel("admin-global-unread-chat")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "chat_messages",
+        },
+        (payload) => {
+          const nextRow = payload.new as {
+            sender_type?: string;
+            is_read?: boolean;
+          } | null;
+          if (nextRow?.sender_type === "visitor") {
+            syncUnreadCount();
+            if (activeTab !== "live-chat") {
+              playChatNotificationSound();
+              showToast("Pesan baru masuk di Live Chat pengunjung.");
+            }
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "chat_messages",
+        },
+        () => {
+          syncUnreadCount();
+        }
+      )
+      .subscribe();
+
+    const interval = setInterval(syncUnreadCount, 8000);
+
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+      supabase.removeChannel(channel);
+    };
+  }, [admin, activeTab]);
 
   // Handle Admin Login
   async function handleLogin(e: React.FormEvent) {
@@ -502,15 +589,23 @@ function AdminConsoleContent() {
     globalSearch,
   ]);
 
-  const inventoryPageSize = 6;
-  const totalUnitPages = Math.max(
-    1,
-    Math.ceil(filteredInventoryUnits.length / inventoryPageSize)
-  );
-  const paginatedUnits = filteredInventoryUnits.slice(
-    (unitPage - 1) * inventoryPageSize,
-    unitPage * inventoryPageSize
-  );
+  const showAllUnits = unitPageSize === "all";
+  const inventoryPageSize = showAllUnits
+    ? Math.max(1, filteredInventoryUnits.length)
+    : Math.max(1, Number(unitPageSize) || 10);
+  const totalUnitPages = showAllUnits
+    ? 1
+    : Math.max(
+        1,
+        Math.ceil(filteredInventoryUnits.length / inventoryPageSize)
+      );
+  const safeUnitPage = Math.min(unitPage, totalUnitPages);
+  const paginatedUnits = showAllUnits
+    ? filteredInventoryUnits
+    : filteredInventoryUnits.slice(
+        (safeUnitPage - 1) * inventoryPageSize,
+        safeUnitPage * inventoryPageSize
+      );
 
   const selectedHubBranch =
     branches.find((b) => b.id === selectedHubBranchId) || branches[0] || null;
@@ -622,7 +717,10 @@ function AdminConsoleContent() {
 
   if (!admin) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] px-4 py-12">
+      <div className="relative flex min-h-screen items-center justify-center bg-[#F5F5F7] px-4 py-12">
+        <div className="fixed top-5 right-5 z-20">
+          <ThemeToggle showLabel />
+        </div>
         <div className="w-full max-w-md rounded-[32px] bg-white p-8 sm:p-10 shadow-xl border border-[#D2D2D7]/70 space-y-6">
           <div className="text-center space-y-2">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#F5F5F7] p-2 border border-[#D2D2D7]/60 shadow-2xs">
@@ -640,7 +738,7 @@ function AdminConsoleContent() {
               Selamat Datang Admin
             </h1>
             <p className="text-[12.5px] text-[#6E6E73]">
-              Akses khusus manajemen operasional iRent Aceh.
+              Akses khusus manajemen operasional iRent.
             </p>
           </div>
 
@@ -859,6 +957,8 @@ function AdminConsoleContent() {
           <nav className="space-y-1.5">
             {sidebarItems.map((item) => {
               const active = activeTab === item.id;
+              const showUnreadDot =
+                item.id === "live-chat" && unreadChatCount > 0;
               return (
                 <button
                   key={item.id}
@@ -867,14 +967,30 @@ function AdminConsoleContent() {
                     setActiveTab(item.id);
                     setMobileSidebarOpen(false);
                   }}
-                  className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-[13px] font-semibold transition-all cursor-pointer ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[13px] font-semibold transition-all cursor-pointer ${
                     active
                       ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/25"
                       : "text-[#6E6E73] hover:bg-white hover:text-[#1D1D1F]"
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3">
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </span>
+                  {showUnreadDot && (
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
+                          active ? "bg-white" : "bg-[#0071E3]"
+                        }`}
+                      />
+                      <span
+                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                          active ? "bg-white" : "bg-[#0071E3]"
+                        }`}
+                      />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -929,14 +1045,23 @@ function AdminConsoleContent() {
               </span>
             </div>
 
+            {/* Theme Toggle Button */}
+            <ThemeToggle />
+
             {/* Live Chat Shortcut Button */}
             <button
               type="button"
               onClick={() => setActiveTab("live-chat")}
               title="Buka Inbox Live Chat"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] text-[#0071E3] hover:text-white transition-colors cursor-pointer"
             >
               <ChatBubbleIcon className="h-4 w-4" />
+              {unreadChatCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0071E3] opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#0071E3] ring-2 ring-white" />
+                </span>
+              )}
             </button>
 
             {/* Profile Avatar Button */}
@@ -958,7 +1083,13 @@ function AdminConsoleContent() {
         />
 
         {/* MAIN PAGE CONTENT */}
-        <div className="p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-8">
+        <div
+          className={
+            activeTab === "live-chat"
+              ? "p-4 sm:p-6 max-w-7xl w-full mx-auto"
+              : "p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-8"
+          }
+        >
           {/* ==================================================
               TAB 1: DASHBOARD IRENT (Reference Image 1)
              ================================================== */}
@@ -1582,7 +1713,7 @@ function AdminConsoleContent() {
                           <span>WHATSAPP ADMIN</span>
                         </p>
                         <p className="font-medium text-[#1D1D1F] text-[14px] mt-0.5">
-                          +62 811-6890-8888
+                          {admin.phone || "+62 821-6273-4684"}
                         </p>
                       </div>
                       <div>
@@ -1612,9 +1743,9 @@ function AdminConsoleContent() {
               )}
 
               {/* Section 3: Inventaris iPhone Terdaftar Table */}
-              <div className="apple-card rounded-3xl bg-white overflow-hidden">
-                <div className="p-5 border-b border-[#F5F5F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
+              <div className="apple-card rounded-3xl bg-white">
+                <div className="p-5 border-b border-[#F5F5F7] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <h3 className="text-[15.5px] font-bold text-[#1D1D1F]">
                       Inventaris iPhone Terdaftar
                     </h3>
@@ -1624,17 +1755,36 @@ function AdminConsoleContent() {
                     </span>
                   </div>
 
-                  <div className="relative sm:w-72">
-                    <input
-                      type="text"
-                      value={unitSearch}
-                      onChange={(e) => {
-                        setUnitSearch(e.target.value);
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <AdminDropdown
+                      variant="pill"
+                      align="right"
+                      value={unitPageSize}
+                      onChange={(val) => {
+                        setUnitPageSize(val);
                         setUnitPage(1);
                       }}
-                      placeholder="Cari seri, kapasitas, atau warna..."
-                      className="w-full rounded-full bg-[#F5F5F7] px-4 py-2 text-[12px] text-[#1D1D1F] placeholder:text-[#86868B] focus:bg-white focus:border focus:border-[#0071E3] focus:outline-none"
+                      options={[
+                        { value: "5", label: "Tampilkan: 5 Unit" },
+                        { value: "10", label: "Tampilkan: 10 Unit" },
+                        { value: "20", label: "Tampilkan: 20 Unit" },
+                        { value: "50", label: "Tampilkan: 50 Unit" },
+                        { value: "all", label: "Tampilkan: Semua" },
+                      ]}
                     />
+
+                    <div className="relative flex-1 sm:flex-none sm:w-64">
+                      <input
+                        type="text"
+                        value={unitSearch}
+                        onChange={(e) => {
+                          setUnitSearch(e.target.value);
+                          setUnitPage(1);
+                        }}
+                        placeholder="Cari seri, kapasitas, atau warna..."
+                        className="w-full rounded-full bg-[#F5F5F7] px-4 py-2 text-[12px] text-[#1D1D1F] placeholder:text-[#86868B] focus:bg-white focus:border focus:border-[#0071E3] focus:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -1722,12 +1872,14 @@ function AdminConsoleContent() {
 
                               <td className="py-3.5 px-4">
                                 <span
-                                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold border ${
                                     isRented
-                                      ? "bg-[#E8F2FF] text-[#0071E3]"
+                                      ? "bg-[#E8F2FF] text-[#0071E3] border-[#0071E3]/20"
                                       : u.status === "aktif"
-                                      ? "bg-emerald-50 text-emerald-700"
-                                      : "bg-amber-50 text-amber-700"
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+                                      : u.status === "perawatan"
+                                      ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                                      : "bg-red-50 text-red-700 border-red-200/80"
                                   }`}
                                 >
                                   ●{" "}
@@ -1736,7 +1888,7 @@ function AdminConsoleContent() {
                                     : u.status === "aktif"
                                     ? "Tersedia"
                                     : u.status === "perawatan"
-                                    ? "Maintenance"
+                                    ? "Perawatan"
                                     : "Nonaktif"}
                                 </span>
                               </td>
@@ -1796,34 +1948,37 @@ function AdminConsoleContent() {
                 </div>
 
                 {/* Pagination */}
-                <div className="px-5 py-4 border-t border-[#F5F5F7] flex items-center justify-between text-[12px] text-[#6E6E73]">
+                <div className="px-5 py-4 border-t border-[#F5F5F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-[#6E6E73]">
                   <span>
-                    Menampilkan {paginatedUnits.length} dari{" "}
-                    {filteredInventoryUnits.length} unit terdaftar
+                    {showAllUnits
+                      ? `Menampilkan semua ${filteredInventoryUnits.length} unit terdaftar`
+                      : `Menampilkan ${paginatedUnits.length} dari ${filteredInventoryUnits.length} unit terdaftar (Hal. ${safeUnitPage} / ${totalUnitPages})`}
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={unitPage <= 1}
-                      onClick={() => setUnitPage((p) => Math.max(1, p - 1))}
-                      className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40"
-                    >
-                      Sebelumnya
-                    </button>
-                    <span className="rounded-lg bg-[#0071E3] px-3 py-1 text-[11.5px] font-bold text-white">
-                      {unitPage}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={unitPage >= totalUnitPages}
-                      onClick={() =>
-                        setUnitPage((p) => Math.min(totalUnitPages, p + 1))
-                      }
-                      className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40"
-                    >
-                      Berikutnya
-                    </button>
-                  </div>
+                  {!showAllUnits && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safeUnitPage <= 1}
+                        onClick={() => setUnitPage((p) => Math.max(1, p - 1))}
+                        className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] hover:text-[#0071E3] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Sebelumnya
+                      </button>
+                      <span className="rounded-lg bg-[#0071E3] px-3 py-1 text-[11.5px] font-bold text-white">
+                        {safeUnitPage}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeUnitPage >= totalUnitPages}
+                        onClick={() =>
+                          setUnitPage((p) => Math.min(totalUnitPages, p + 1))
+                        }
+                        className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] hover:text-[#0071E3] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        Berikutnya
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1848,44 +2003,81 @@ function AdminConsoleContent() {
              ================================================== */}
           {activeTab === "transaksi" && (
             <div className="space-y-6">
-              {/* Top Header & Branch Pills */}
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
-                  Manajemen Transaksi
-                </h1>
+              {/* Top Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
+                    Manajemen Transaksi
+                  </h1>
+                </div>
 
-                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-white p-1.5 border border-[#D2D2D7]/60">
-                  <button
-                    type="button"
-                    onClick={() => setTxBranchFilter("all")}
-                    className={`rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all ${
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingRental(null);
+                    setRentalChatConvId(null);
+                    setRentalModalOpen(true);
+                  }}
+                  className="self-start sm:self-auto inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all cursor-pointer"
+                >
+                  <PlusIcon className="h-3.5 w-3.5" />
+                  <span>Tambah Transaksi</span>
+                </button>
+              </div>
+
+              {/* Big Prominent Branch Filter Tabs */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setTxBranchFilter("all")}
+                  className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-[13px] font-bold transition-all cursor-pointer border ${
+                    txBranchFilter === "all"
+                      ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
+                      : "bg-white text-[#1D1D1F] border-[#D2D2D7]/70 hover:border-[#0071E3]/40 hover:bg-[#E8F2FF]/50"
+                  }`}
+                >
+                  <span>Semua Cabang</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                       txBranchFilter === "all"
-                        ? "bg-[#0071E3] text-white shadow-2xs"
-                        : "text-[#6E6E73] hover:text-[#1D1D1F]"
+                        ? "bg-white/20 text-white"
+                        : "bg-[#F5F5F7] text-[#6E6E73]"
                     }`}
                   >
-                    Semua Cabang
-                  </button>
-                  {branches.map((b) => {
-                    const active = txBranchFilter === b.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() =>
-                          setTxBranchFilter(active ? "all" : b.id)
-                        }
-                        className={`rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all ${
+                    {rentals.length}
+                  </span>
+                </button>
+                {branches.map((b) => {
+                  const active = txBranchFilter === b.id;
+                  const branchTxCount = rentals.filter(
+                    (r) => r.branch_id === b.id
+                  ).length;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() =>
+                        setTxBranchFilter(active ? "all" : b.id)
+                      }
+                      className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-[13px] font-bold transition-all cursor-pointer border ${
+                        active
+                          ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
+                          : "bg-white text-[#1D1D1F] border-[#D2D2D7]/70 hover:border-[#0071E3]/40 hover:bg-[#E8F2FF]/50"
+                      }`}
+                    >
+                      <span>{b.nama_cabang || b.kota}</span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
                           active
-                            ? "bg-[#0071E3] text-white shadow-2xs"
-                            : "text-[#6E6E73] hover:text-[#1D1D1F]"
+                            ? "bg-white/20 text-white"
+                            : "bg-[#F5F5F7] text-[#6E6E73]"
                         }`}
                       >
-                        {b.kota || b.nama_cabang}
-                      </button>
-                    );
-                  })}
-                </div>
+                        {branchTxCount}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* 4 KPI Cards for Transaksi */}
@@ -1970,53 +2162,35 @@ function AdminConsoleContent() {
                 </div>
               </div>
 
-              {/* Search, Filter Pills & + Tambah Transaksi Button */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              {/* Search & Status Filter Dropdown */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <input
                     type="text"
                     value={txSearch}
                     onChange={(e) => setTxSearch(e.target.value)}
                     placeholder="Cari penyewa, WhatsApp, atau unit..."
-                    className="w-64 rounded-full bg-white px-4 py-2.5 text-[12.5px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    className="w-full sm:w-72 rounded-full bg-white px-4 py-2.5 text-[12.5px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
 
-                  <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-white p-1 border border-[#D2D2D7]/60">
-                    {[
-                      { id: "all", label: "Semua" },
-                      { id: "sedang_disewa", label: "Disewa" },
-                      { id: "terjadwal", label: "Reservasi" },
-                      { id: "overdue", label: "Terlambat" },
-                      { id: "selesai", label: "Selesai" },
-                    ].map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setTxStatusFilter(st.id)}
-                        className={`rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-all ${
-                          txStatusFilter === st.id
-                            ? "bg-[#0071E3] text-white"
-                            : "text-[#6E6E73] hover:text-[#1D1D1F]"
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
+                  <AdminDropdown
+                    variant="pill"
+                    value={txStatusFilter}
+                    icon={<FilterIcon className="h-3.5 w-3.5" />}
+                    onChange={(val) => setTxStatusFilter(val)}
+                    options={[
+                      { value: "all", label: "Filter Status: Semua" },
+                      { value: "sedang_disewa", label: "Status: Sedang Disewa" },
+                      {
+                        value: "terjadwal",
+                        label: "Status: Reservasi (Terjadwal)",
+                      },
+                      { value: "overdue", label: "Status: Terlambat" },
+                      { value: "selesai", label: "Status: Selesai" },
+                      { value: "dibatalkan", label: "Status: Dibatalkan" },
+                    ]}
+                  />
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRental(null);
-                    setRentalChatConvId(null);
-                    setRentalModalOpen(true);
-                  }}
-                  className="self-start md:self-auto inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all cursor-pointer"
-                >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  <span>Tambah Transaksi</span>
-                </button>
               </div>
 
               {/* Table: Daftar Sewa Berjalan & Riwayat Transaksi */}
@@ -2246,105 +2420,215 @@ function AdminConsoleContent() {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <div className="min-w-[720px] space-y-2.5">
+                  <div className="min-w-[760px] space-y-2.5">
                     {/* Header Row */}
-                    <div className="grid grid-cols-8 gap-2 pb-2 border-b border-[#F5F5F7] text-[11px] font-semibold text-[#86868B]">
+                    <div className="grid grid-cols-[170px_1fr] gap-3 pb-2 border-b border-[#F5F5F7] text-[11px] font-semibold text-[#86868B] items-center">
                       <div>PERANGKAT</div>
-                      {timelineDays.map((d) => (
-                        <div
-                          key={d.dateStr}
-                          className={`text-center ${
-                            d.isToday ? "font-bold text-[#0071E3]" : ""
-                          }`}
-                        >
-                          {d.label}
-                        </div>
-                      ))}
+                      <div className="grid grid-cols-7 gap-1.5">
+                        {timelineDays.map((d) => (
+                          <div
+                            key={d.dateStr}
+                            className={`text-center ${
+                              d.isToday ? "font-bold text-[#0071E3]" : ""
+                            }`}
+                          >
+                            {d.label}
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
-                    {/* Rows for Units */}
+                    {/* Rows for ALL Units in Branch (Booked Units Sorted First, Continuous Multi-Day Bars) */}
+                    <div className="max-h-[440px] overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
                     {iphones
                       .filter(
                         (u) =>
                           txBranchFilter === "all" ||
                           u.branch_id === txBranchFilter
                       )
-                      .slice(0, 6)
-                      .map((u) => {
-                        const unitRentals = rentals.filter(
+                      .sort((a, b) => {
+                        const aHas = rentals.some(
                           (r) =>
-                            r.iphone_id === u.id &&
-                            r.status_sewa !== "dibatalkan"
+                            r.iphone_id === a.id &&
+                            (r.status_sewa === "sedang_disewa" ||
+                              r.status_sewa === "terjadwal")
                         );
+                        const bHas = rentals.some(
+                          (r) =>
+                            r.iphone_id === b.id &&
+                            (r.status_sewa === "sedang_disewa" ||
+                              r.status_sewa === "terjadwal")
+                        );
+                        return Number(bHas) - Number(aHas);
+                      })
+                      .map((u) => {
+                        const windowStart = timelineDays[0]?.dateStr || "";
+                        const windowEnd =
+                          timelineDays[timelineDays.length - 1]?.dateStr || "";
+
+                        const unitRentals = rentals
+                          .filter(
+                            (r) =>
+                              r.iphone_id === u.id &&
+                              (r.status_sewa === "sedang_disewa" ||
+                                r.status_sewa === "terjadwal")
+                          )
+                          .map((r) => ({
+                            rental: r,
+                            start: String(r.tanggal_pengambilan).slice(0, 10),
+                            end: String(r.tanggal_pengembalian).slice(0, 10),
+                          }))
+                          .filter(
+                            (item) =>
+                              windowStart &&
+                              windowEnd &&
+                              item.start <= windowEnd &&
+                              item.end >= windowStart
+                          )
+                          .sort((a, b) => a.start.localeCompare(b.start));
+
                         return (
                           <div
                             key={u.id}
-                            className="grid grid-cols-8 gap-2 items-center py-1.5"
+                            className="grid grid-cols-[170px_1fr] gap-3 items-center py-1"
                           >
                             <div className="pr-2">
                               <p className="text-[12px] font-bold text-[#1D1D1F] truncate">
                                 {u.nama_unit}
                               </p>
-                              <p className="text-[10px] text-[#86868B]">
+                              <p className="text-[10px] text-[#86868B] truncate">
                                 {u.storage} • {u.warna}
                               </p>
                             </div>
 
-                            {timelineDays.map((day) => {
-                              const matchingRental = unitRentals.find(
-                                (r) =>
-                                  r.tanggal_pengambilan <= day.dateStr &&
-                                  r.tanggal_pengembalian >= day.dateStr
-                              );
-
-                              if (!matchingRental) {
-                                return (
+                            {/* 7-Day Track with Continuous Transaction Bars */}
+                            <div className="relative h-12">
+                              {/* Empty Day Backdrop Slots */}
+                              <div className="grid grid-cols-7 gap-1.5 h-full">
+                                {timelineDays.map((day) => (
                                   <div
                                     key={day.dateStr}
-                                    className="h-11 rounded-xl bg-[#F5F5F7]/50"
-                                  />
-                                );
-                              }
-
-                              const isOngoing =
-                                matchingRental.status_sewa === "sedang_disewa";
-
-                              return (
-                                <div
-                                  key={day.dateStr}
-                                  onClick={() => {
-                                    setEditingRental(matchingRental);
-                                    setRentalModalOpen(true);
-                                  }}
-                                  className={`h-11 rounded-xl px-2.5 py-1 flex flex-col justify-center cursor-pointer transition-transform hover:scale-[1.02] ${
-                                    isOngoing
-                                      ? "bg-[#0071E3] text-white shadow-2xs"
-                                      : "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/30"
-                                  }`}
-                                >
-                                  <p className="text-[10.5px] font-bold truncate">
-                                    {matchingRental.customers?.nama || "Sewa"}
-                                  </p>
-                                  <p
-                                    className={`text-[9px] truncate ${
-                                      isOngoing
-                                        ? "text-white/80"
-                                        : "text-[#0071E3]/80"
+                                    className={`h-full rounded-xl ${
+                                      day.isToday
+                                        ? "bg-[#E8F2FF]/35 border border-[#0071E3]/15"
+                                        : "bg-[#F5F5F7]/50"
                                     }`}
-                                  >
-                                    {matchingRental.jam_pengambilan.slice(0, 5)}{" "}
-                                    →{" "}
-                                    {matchingRental.jam_pengembalian.slice(
+                                  />
+                                ))}
+                              </div>
+
+                              {/* Continuous Multi-Day Rental Bars */}
+                              {unitRentals.map(({ rental, start, end }) => {
+                                const startIdx = Math.max(
+                                  0,
+                                  timelineDays.findIndex(
+                                    (d) => d.dateStr >= start
+                                  )
+                                );
+                                let endIdx = timelineDays.length - 1;
+                                for (
+                                  let i = timelineDays.length - 1;
+                                  i >= 0;
+                                  i--
+                                ) {
+                                  if (timelineDays[i].dateStr <= end) {
+                                    endIdx = i;
+                                    break;
+                                  }
+                                }
+                                if (endIdx < startIdx) return null;
+
+                                const span = endIdx - startIdx + 1;
+                                const continuesLeft = start < windowStart;
+                                const continuesRight = end > windowEnd;
+                                const isOngoing =
+                                  rental.status_sewa === "sedang_disewa";
+
+                                return (
+                                  <button
+                                    key={rental.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingRental(rental);
+                                      setRentalModalOpen(true);
+                                    }}
+                                    title={`${
+                                      rental.customers?.nama || "Penyewa"
+                                    } • ${formatShortDateId(
+                                      start
+                                    )} (${rental.jam_pengambilan.slice(
                                       0,
                                       5
+                                    )}) – ${formatShortDateId(
+                                      end
+                                    )} (${rental.jam_pengembalian.slice(
+                                      0,
+                                      5
+                                    )})`}
+                                    style={{
+                                      left: `calc(${
+                                        (startIdx / 7) * 100
+                                      }% + 2px)`,
+                                      width: `calc(${
+                                        (span / 7) * 100
+                                      }% - 4px)`,
+                                    }}
+                                    className={`absolute top-0.5 bottom-0.5 z-10 px-3 py-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:brightness-105 hover:shadow-md ${
+                                      continuesLeft
+                                        ? "rounded-l-md"
+                                        : "rounded-l-xl"
+                                    } ${
+                                      continuesRight
+                                        ? "rounded-r-md"
+                                        : "rounded-r-xl"
+                                    } ${
+                                      isOngoing
+                                        ? "bg-[#0071E3] text-white shadow-xs"
+                                        : "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/35"
+                                    }`}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-[11px] font-bold truncate leading-tight">
+                                        {rental.customers?.nama || "Sewa"}
+                                      </p>
+                                      <p
+                                        className={`text-[9.5px] truncate leading-tight mt-0.5 ${
+                                          isOngoing
+                                            ? "text-white/85"
+                                            : "text-[#0071E3]/80"
+                                        }`}
+                                      >
+                                        {rental.jam_pengambilan.slice(0, 5)} →{" "}
+                                        {rental.jam_pengembalian.slice(0, 5)}
+                                        {span >= 2
+                                          ? ` • ${
+                                              isOngoing
+                                                ? "Sedang Disewa"
+                                                : "Reservasi"
+                                            }`
+                                          : ""}
+                                      </p>
+                                    </div>
+                                    {span >= 2 && (
+                                      <span
+                                        className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
+                                          isOngoing
+                                            ? "bg-white/20 text-white"
+                                            : "bg-[#0071E3]/15 text-[#0071E3]"
+                                        }`}
+                                      >
+                                        {formatShortDateId(start)} –{" "}
+                                        {formatShortDateId(end)}
+                                      </span>
                                     )}
-                                  </p>
-                                </div>
-                              );
-                            })}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         );
                       })}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2376,6 +2660,7 @@ function AdminConsoleContent() {
              ================================================== */}
           {activeTab === "live-chat" && (
             <AdminLiveChatTab
+              onUnreadCountChange={setUnreadChatCount}
               onCreateRentalFromChat={(convId) => {
                 setEditingRental(null);
                 setRentalChatConvId(convId);

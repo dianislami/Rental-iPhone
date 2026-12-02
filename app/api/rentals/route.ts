@@ -212,7 +212,7 @@ export async function GET(request: NextRequest) {
         },
         data,
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
 
   } catch (error) {
@@ -294,6 +294,7 @@ export async function POST(request: NextRequest) {
       "jaminan",
       "catatan",
       "chat_conversation_id",
+      "status_sewa",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -504,6 +505,26 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // 9b. Validasi status_sewa awal (opsional: terjadwal / sedang_disewa)
+    const requestedStatusSewa: "terjadwal" | "sedang_disewa" =
+      body.status_sewa === "sedang_disewa" ? "sedang_disewa" : "terjadwal";
+
+    if (
+      body.status_sewa !== undefined &&
+      body.status_sewa !== null &&
+      body.status_sewa !== "terjadwal" &&
+      body.status_sewa !== "sedang_disewa"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Status sewa awal hanya boleh 'terjadwal' (Reservasi) atau 'sedang_disewa'.",
+        },
+        { status: 400 }
+      );
+    }
+
     const supabase = await createClient();
 
     // 10. Membuat transaksi melalui PostgreSQL RPC
@@ -617,6 +638,25 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 10b. Jika admin memilih status awal "sedang_disewa", perbarui langsung setelah dibuat
+    let finalRental = data.rental;
+    if (
+      requestedStatusSewa === "sedang_disewa" &&
+      data?.rental?.id &&
+      data.rental.status_sewa !== "sedang_disewa"
+    ) {
+      const { data: updatedRental, error: statusError } = await supabase
+        .from("rentals")
+        .update({ status_sewa: "sedang_disewa" })
+        .eq("id", data.rental.id)
+        .select("*")
+        .single();
+
+      if (!statusError && updatedRental) {
+        finalRental = updatedRental;
+      }
+    }
+
     // 11. Respons berhasil
     return NextResponse.json(
       {
@@ -624,7 +664,7 @@ export async function POST(request: NextRequest) {
         message: "Transaksi penyewaan berhasil dibuat.",
         is_existing_customer: data.is_existing_customer,
         customer: data.customer,
-        rental: data.rental,
+        rental: finalRental,
       },
       { status: 201 }
     );

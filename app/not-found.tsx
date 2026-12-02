@@ -1,10 +1,14 @@
 import React from "react";
 import Link from "next/link";
 import { SmartphoneIcon } from "@/components/ui/Icons";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
 export default function NotFoundPage() {
   return (
-    <div className="min-h-screen bg-[#F5F5F7] flex flex-col items-center justify-center px-4 py-16">
+    <div className="relative min-h-screen bg-[#F5F5F7] flex flex-col items-center justify-center px-4 py-16">
+      <div className="fixed top-5 right-5 z-20">
+        <ThemeToggle showLabel />
+      </div>
       <div className="apple-card w-full max-w-lg rounded-[32px] bg-white p-8 sm:p-12 text-center space-y-6">
         {/* Top Blue Icon & 404 Badge */}
         <div className="space-y-3">

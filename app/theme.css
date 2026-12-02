@@ -1,0 +1,412 @@
+/* =========================================================
+   APPLE TITANIUM DARK MODE DESIGN SYSTEM (Standalone CSS)
+   Imported directly in app/layout.tsx after globals.css so
+   Turbopack always bundles it cleanly without Tailwind AST
+   stripping or caching issues.
+   ========================================================= */
+
+html[data-theme="dark"],
+html.dark {
+  --background: #090a0e;
+  --foreground: #f5f5f7;
+  --apple-blue: #2997ff;
+  --apple-blue-hover: #40a6ff;
+  --apple-blue-active: #0a84ff;
+  --apple-blue-soft: rgba(10, 132, 255, 0.16);
+  --apple-gray: #111319;
+  --apple-text: #f5f5f7;
+  --apple-secondary: #a1a1aa;
+  --apple-muted: #8e8e98;
+  --apple-border: rgba(255, 255, 255, 0.1);
+  color-scheme: dark;
+  background-color: #090a0e;
+}
+
+html[data-theme="dark"] body,
+html.dark body {
+  background-color: #090a0e !important;
+  color: #f5f5f7 !important;
+}
+
+/* Smooth transition when switching theme */
+body,
+header,
+section,
+footer,
+aside,
+main,
+.apple-card {
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.18s ease;
+}
+
+/* Glass Navbar & Sticky Headers */
+html[data-theme="dark"] .apple-glass,
+html.dark .apple-glass {
+  background: rgba(12, 14, 20, 0.82) !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+}
+
+/* Elevated Cards */
+html[data-theme="dark"] .apple-card,
+html.dark .apple-card {
+  background-color: #151821 !important;
+  border-color: rgba(255, 255, 255, 0.085) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45) !important;
+}
+
+html[data-theme="dark"] .apple-card:hover,
+html.dark .apple-card:hover {
+  border-color: rgba(41, 151, 255, 0.4) !important;
+  box-shadow: 0 14px 40px rgba(10, 132, 255, 0.18) !important;
+}
+
+/* Animated Soft-Blue Midnight Gradient for Discounted Cards & Price Boxes */
+html[data-theme="dark"] .apple-promo-gradient,
+html[data-theme="dark"] .apple-card-promo,
+html.dark .apple-promo-gradient,
+html.dark .apple-card-promo {
+  background: linear-gradient(
+    125deg,
+    #131722 0%,
+    #16243d 28%,
+    #1c3358 52%,
+    #16243d 78%,
+    #131722 100%
+  ) !important;
+  background-size: 280% 280% !important;
+  animation: promoGradientShift 7s ease-in-out infinite !important;
+}
+
+html[data-theme="dark"] .apple-card-promo,
+html.dark .apple-card-promo {
+  border-color: rgba(41, 151, 255, 0.35) !important;
+  box-shadow: 0 8px 32px rgba(10, 132, 255, 0.18) !important;
+}
+
+html[data-theme="dark"] .apple-card-promo:hover,
+html.dark .apple-card-promo:hover {
+  border-color: rgba(64, 166, 255, 0.58) !important;
+  box-shadow: 0 14px 42px rgba(10, 132, 255, 0.26) !important;
+}
+
+html[data-theme="dark"] .apple-deep-blue-banner,
+html.dark .apple-deep-blue-banner {
+  border: 1px solid rgba(41, 151, 255, 0.24) !important;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55) !important;
+}
+
+/* Surface Hierarchy */
+html[data-theme="dark"] .bg-white,
+html[data-theme="dark"] .bg-\[\#FFFFFF\],
+html.dark .bg-white,
+html.dark .bg-\[\#FFFFFF\] {
+  background-color: #151821 !important;
+}
+
+/* Full-page & section canvases become deep obsidian */
+html[data-theme="dark"] body > div.bg-white,
+html[data-theme="dark"] main > .bg-white,
+html[data-theme="dark"] section.bg-white,
+html[data-theme="dark"] footer.bg-white,
+html[data-theme="dark"] div.min-h-screen.bg-white,
+html.dark body > div.bg-white,
+html.dark main > .bg-white,
+html.dark section.bg-white,
+html.dark footer.bg-white,
+html.dark div.min-h-screen.bg-white {
+  background-color: #090a0e !important;
+}
+
+/* Translucent white overlays -> sleek dark glass */
+html[data-theme="dark"] .bg-white\/95,
+html[data-theme="dark"] .bg-white\/90,
+html[data-theme="dark"] .bg-white\/85,
+html[data-theme="dark"] .bg-white\/80,
+html[data-theme="dark"] .bg-white\/70,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/85,
+html.dark .bg-white\/80,
+html.dark .bg-white\/70 {
+  background-color: rgba(21, 24, 33, 0.88) !important;
+}
+
+/* Secondary section canvas */
+html[data-theme="dark"] .bg-\[\#F5F5F7\],
+html[data-theme="dark"] .bg-\[\#F5F5F7\]\/80,
+html[data-theme="dark"] .bg-\[\#F5F5F7\]\/70,
+html[data-theme="dark"] .bg-\[\#F5F5F7\]\/50,
+html.dark .bg-\[\#F5F5F7\],
+html.dark .bg-\[\#F5F5F7\]\/80,
+html.dark .bg-\[\#F5F5F7\]\/70,
+html.dark .bg-\[\#F5F5F7\]\/50 {
+  background-color: #0e1017 !important;
+}
+
+/* Nested chips, inputs, visual frames inside cards/modals/headers */
+html[data-theme="dark"] .apple-card .bg-\[\#F5F5F7\],
+html[data-theme="dark"] .apple-card .bg-\[\#F5F5F7\]\/70,
+html[data-theme="dark"] .apple-card .bg-\[\#F5F5F7\]\/50,
+html[data-theme="dark"] .apple-card-promo .bg-\[\#F5F5F7\],
+html[data-theme="dark"] form .bg-\[\#F5F5F7\],
+html[data-theme="dark"] header .bg-\[\#F5F5F7\],
+html[data-theme="dark"] aside .bg-\[\#F5F5F7\],
+html[data-theme="dark"] table .bg-\[\#F5F5F7\],
+html[data-theme="dark"] .bg-\[\#EBEBEF\],
+html[data-theme="dark"] .bg-\[\#EFEFF4\],
+html[data-theme="dark"] .bg-\[\#E5E5EA\],
+html[data-theme="dark"] .bg-gray-100,
+html[data-theme="dark"] .bg-gray-200,
+html.dark .apple-card .bg-\[\#F5F5F7\],
+html.dark .apple-card .bg-\[\#F5F5F7\]\/70,
+html.dark .apple-card .bg-\[\#F5F5F7\]\/50,
+html.dark .apple-card-promo .bg-\[\#F5F5F7\],
+html.dark form .bg-\[\#F5F5F7\],
+html.dark header .bg-\[\#F5F5F7\],
+html.dark aside .bg-\[\#F5F5F7\],
+html.dark table .bg-\[\#F5F5F7\],
+html.dark .bg-\[\#EBEBEF\],
+html.dark .bg-\[\#EFEFF4\],
+html.dark .bg-\[\#E5E5EA\],
+html.dark .bg-gray-100,
+html.dark .bg-gray-200 {
+  background-color: #1e2230 !important;
+}
+
+/* Studio Display Gradients */
+html[data-theme="dark"] .bg-gradient-to-b.from-\[\#F5F5F7\],
+html.dark .bg-gradient-to-b.from-\[\#F5F5F7\] {
+  background-image: linear-gradient(to bottom, #1d212e, #12151f) !important;
+}
+
+/* Soft Blue Accent Surfaces */
+html[data-theme="dark"] .bg-\[\#E8F2FF\],
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/60,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/50,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/35,
+html[data-theme="dark"] .bg-\[\#F5F8FF\]\/70,
+html.dark .bg-\[\#E8F2FF\],
+html.dark .bg-\[\#E8F2FF\]\/60,
+html.dark .bg-\[\#E8F2FF\]\/50,
+html.dark .bg-\[\#E8F2FF\]\/35,
+html.dark .bg-\[\#F5F8FF\]\/70 {
+  background-color: rgba(10, 132, 255, 0.16) !important;
+}
+
+/* Solid Apple Blue Accent */
+html[data-theme="dark"] .bg-\[\#0071E3\],
+html.dark .bg-\[\#0071E3\] {
+  background-color: #0a84ff !important;
+}
+
+html[data-theme="dark"] .hover\:bg-\[\#0077ED\]:hover,
+html.dark .hover\:bg-\[\#0077ED\]:hover {
+  background-color: #2997ff !important;
+}
+
+/* Semantic Status Badges */
+html[data-theme="dark"] .bg-emerald-50,
+html.dark .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+html[data-theme="dark"] .border-emerald-200\/70,
+html.dark .border-emerald-200\/70 {
+  border-color: rgba(52, 211, 153, 0.3) !important;
+}
+html[data-theme="dark"] .text-emerald-600,
+html[data-theme="dark"] .text-emerald-700,
+html.dark .text-emerald-600,
+html.dark .text-emerald-700 {
+  color: #34d399 !important;
+}
+
+html[data-theme="dark"] .bg-amber-50,
+html.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+html[data-theme="dark"] .border-amber-200,
+html[data-theme="dark"] .border-amber-200\/80,
+html.dark .border-amber-200,
+html.dark .border-amber-200\/80 {
+  border-color: rgba(251, 191, 36, 0.34) !important;
+}
+html[data-theme="dark"] .text-amber-700,
+html[data-theme="dark"] .text-amber-800,
+html.dark .text-amber-700,
+html.dark .text-amber-800 {
+  color: #fbbf24 !important;
+}
+
+html[data-theme="dark"] .bg-red-50,
+html[data-theme="dark"] .bg-red-100,
+html.dark .bg-red-50,
+html.dark .bg-red-100 {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+}
+html[data-theme="dark"] .text-red-600,
+html[data-theme="dark"] .text-red-600\/85,
+html[data-theme="dark"] .text-red-700,
+html.dark .text-red-600,
+html.dark .text-red-600\/85,
+html.dark .text-red-700 {
+  color: #f87171 !important;
+}
+html[data-theme="dark"] .border-red-200,
+html[data-theme="dark"] .border-red-200\/80,
+html.dark .border-red-200,
+html.dark .border-red-200\/80 {
+  border-color: rgba(248, 113, 113, 0.34) !important;
+}
+
+/* Typography Hierarchy */
+html[data-theme="dark"] .text-\[\#1D1D1F\],
+html.dark .text-\[\#1D1D1F\] {
+  color: #f5f5f7 !important;
+}
+
+html[data-theme="dark"] .text-\[\#6E6E73\],
+html[data-theme="dark"] .text-gray-600,
+html.dark .text-\[\#6E6E73\],
+html.dark .text-gray-600 {
+  color: #a1a1aa !important;
+}
+
+html[data-theme="dark"] .text-\[\#86868B\],
+html[data-theme="dark"] .text-gray-500,
+html.dark .text-\[\#86868B\],
+html.dark .text-gray-500 {
+  color: #8e8e98 !important;
+}
+
+html[data-theme="dark"] .text-\[\#0071E3\],
+html.dark .text-\[\#0071E3\] {
+  color: #3b9eff !important;
+}
+
+html[data-theme="dark"] .placeholder\:text-\[\#86868B\]::placeholder,
+html.dark .placeholder\:text-\[\#86868B\]::placeholder {
+  color: #71717a !important;
+}
+
+/* Borders & Dividers */
+html[data-theme="dark"] .border-\[\#D2D2D7\],
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/80,
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/70,
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/60,
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/50,
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/40,
+html.dark .border-\[\#D2D2D7\],
+html.dark .border-\[\#D2D2D7\]\/80,
+html.dark .border-\[\#D2D2D7\]\/70,
+html.dark .border-\[\#D2D2D7\]\/60,
+html.dark .border-\[\#D2D2D7\]\/50,
+html.dark .border-\[\#D2D2D7\]\/40 {
+  border-color: rgba(255, 255, 255, 0.11) !important;
+}
+
+html[data-theme="dark"] .border-\[\#F5F5F7\],
+html[data-theme="dark"] .divide-\[\#F5F5F7\] > :not(:last-child),
+html.dark .border-\[\#F5F5F7\],
+html.dark .divide-\[\#F5F5F7\] > :not(:last-child) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html[data-theme="dark"] .border-black\/5,
+html[data-theme="dark"] .border-black\/15,
+html.dark .border-black\/5,
+html.dark .border-black\/15 {
+  border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+html[data-theme="dark"] .border-white,
+html[data-theme="dark"] .border-white\/90,
+html[data-theme="dark"] .border-white\/80,
+html.dark .border-white,
+html.dark .border-white\/90,
+html.dark .border-white\/80 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Interactive Hover & Focus States */
+html[data-theme="dark"] .hover\:bg-\[\#F5F5F7\]:hover,
+html[data-theme="dark"] .hover\:bg-\[\#F5F5F7\]\/50:hover,
+html[data-theme="dark"] .hover\:bg-\[\#E5E5EA\]:hover,
+html[data-theme="dark"] .hover\:bg-white:hover,
+html.dark .hover\:bg-\[\#F5F5F7\]:hover,
+html.dark .hover\:bg-\[\#F5F5F7\]\/50:hover,
+html.dark .hover\:bg-\[\#E5E5EA\]:hover,
+html.dark .hover\:bg-white:hover {
+  background-color: #252a3a !important;
+}
+
+html[data-theme="dark"] .hover\:bg-\[\#E8F2FF\]:hover,
+html.dark .hover\:bg-\[\#E8F2FF\]:hover {
+  background-color: rgba(10, 132, 255, 0.25) !important;
+}
+
+html[data-theme="dark"] .hover\:bg-\[\#0071E3\]:hover,
+html.dark .hover\:bg-\[\#0071E3\]:hover {
+  background-color: #0a84ff !important;
+}
+
+html[data-theme="dark"] .hover\:text-\[\#1D1D1F\]:hover,
+html[data-theme="dark"] .hover\:text-white:hover,
+html.dark .hover\:text-\[\#1D1D1F\]:hover,
+html.dark .hover\:text-white:hover {
+  color: #ffffff !important;
+}
+
+html[data-theme="dark"] .focus\:bg-white:focus,
+html.dark .focus\:bg-white:focus {
+  background-color: #151821 !important;
+}
+
+/* Preserve White CTA Buttons & Radio Dots Inside Solid Blue / Dark-Blue Banners */
+html[data-theme="dark"] .apple-deep-blue-banner .bg-white,
+html[data-theme="dark"] .apple-blue-gradient .bg-white,
+html.dark .apple-deep-blue-banner .bg-white,
+html.dark .apple-blue-gradient .bg-white {
+  background-color: #ffffff !important;
+}
+
+html[data-theme="dark"] .apple-deep-blue-banner .bg-white.text-\[\#0071E3\],
+html[data-theme="dark"] .apple-blue-gradient .bg-white.text-\[\#0071E3\],
+html.dark .apple-deep-blue-banner .bg-white.text-\[\#0071E3\],
+html.dark .apple-blue-gradient .bg-white.text-\[\#0071E3\] {
+  color: #0071e3 !important;
+}
+
+html[data-theme="dark"] .apple-deep-blue-banner .bg-white:hover,
+html[data-theme="dark"] .apple-blue-gradient .bg-white:hover,
+html.dark .apple-deep-blue-banner .bg-white:hover,
+html.dark .apple-blue-gradient .bg-white:hover {
+  background-color: #e8f2ff !important;
+}
+
+html[data-theme="dark"] .bg-\[\#0071E3\] .bg-white,
+html[data-theme="dark"] .bg-emerald-500 .bg-white,
+html.dark .bg-\[\#0071E3\] .bg-white,
+html.dark .bg-emerald-500 .bg-white {
+  background-color: #ffffff !important;
+}
+
+html[data-theme="dark"] .text-white,
+html.dark .text-white {
+  color: #ffffff !important;
+}
+
+/* Custom Dark Scrollbar */
+html[data-theme="dark"] .custom-scrollbar,
+html.dark .custom-scrollbar {
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+html[data-theme="dark"] .custom-scrollbar::-webkit-scrollbar-thumb,
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+html[data-theme="dark"] .custom-scrollbar::-webkit-scrollbar-thumb:hover,
+html.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(59, 158, 255, 0.65);
+}

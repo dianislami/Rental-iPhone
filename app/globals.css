@@ -96,6 +96,63 @@ td {
   border-color: rgba(0, 113, 227, 0.28);
 }
 
+@keyframes promoGradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@layer components {
+  .apple-promo-gradient {
+    background: linear-gradient(
+      125deg,
+      #ffffff 0%,
+      #eaf4ff 28%,
+      #d8ebff 52%,
+      #eef6ff 78%,
+      #ffffff 100%
+    );
+    background-size: 280% 280%;
+    animation: promoGradientShift 7s ease-in-out infinite;
+  }
+
+  .apple-card-promo {
+    background: linear-gradient(
+      125deg,
+      #ffffff 0%,
+      #eaf4ff 28%,
+      #d8ebff 52%,
+      #eef6ff 78%,
+      #ffffff 100%
+    );
+    background-size: 280% 280%;
+    animation: promoGradientShift 7s ease-in-out infinite;
+    border: 1px solid rgba(0, 113, 227, 0.24);
+    box-shadow: 0 6px 26px rgba(0, 113, 227, 0.08);
+    transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 0.28s ease;
+  }
+
+  .apple-card-promo:hover {
+    box-shadow: 0 14px 38px rgba(0, 113, 227, 0.14);
+    border-color: rgba(0, 113, 227, 0.45);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-card-promo,
+  .apple-promo-gradient {
+    animation: none;
+  }
+}
+
 .apple-blue-gradient {
   background: linear-gradient(135deg, #00346b 0%, #0055ad 52%, #0071e3 100%);
 }

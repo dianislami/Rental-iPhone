@@ -4,10 +4,13 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { WhatsAppIcon } from "@/components/ui/Icons";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { useContactPhone } from "@/lib/use-contact-phone";
 
 export function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { waLink } = useContactPhone();
 
   const navLinks = [
     { href: "/", label: "Beranda" },
@@ -61,14 +64,18 @@ export function Navbar() {
 
         {/* Right Actions */}
         <div className="flex items-center gap-2.5">
+          <ThemeToggle />
+
           <a
-            href="https://wa.me/6281168908888?text=Halo%20iRent%20Concierge%20Aceh%2C%20saya%20ingin%20bertanya%20ketersediaan%20unit%20iPhone."
+            href={waLink(
+              "Halo iRent Concierge Aceh, saya ingin bertanya ketersediaan unit iPhone."
+            )}
             target="_blank"
             rel="noopener noreferrer"
             className="hidden sm:inline-flex items-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] border border-[#0071E3]/25 px-3.5 py-1.5 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-all duration-200"
           >
             <WhatsAppIcon className="h-3.5 w-3.5" />
-            <span>Hubungi WhatsApp</span>
+            <span>WhatsApp</span>
           </a>
 
 
@@ -129,13 +136,15 @@ export function Navbar() {
           })}
           <div className="pt-2">
             <a
-              href="https://wa.me/6281168908888"
+              href={waLink(
+                "Halo iRent Concierge Aceh, saya ingin bertanya ketersediaan unit iPhone."
+              )}
               target="_blank"
               rel="noopener noreferrer"
               className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0071E3] py-2.5 text-[13px] font-medium text-white"
             >
               <WhatsAppIcon className="h-4 w-4 text-white" />
-              <span>Hubungi WhatsApp Concierge</span>
+              <span>Hubungi WhatsApp</span>
             </a>
           </div>
         </div>

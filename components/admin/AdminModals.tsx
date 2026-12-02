@@ -56,7 +56,6 @@ export function BranchModal({
   const [kota, setKota] = useState("");
   const [alamat, setAlamat] = useState("");
   const [saving, setSaving] = useState(false);
-  const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -64,24 +63,19 @@ export function BranchModal({
       setNamaCabang(initialBranch?.nama_cabang || "");
       setKota(initialBranch?.kota || "");
       setAlamat(initialBranch?.alamat || "");
-      setConfirmSaveOpen(false);
       setError(null);
     }
   }, [open, initialBranch]);
 
   if (!open) return null;
 
-  function handleFormSubmit(e: React.FormEvent) {
+  async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!namaCabang.trim() || !kota.trim()) {
       setError("Nama cabang dan kota wajib diisi.");
       return;
     }
-    setError(null);
-    setConfirmSaveOpen(true);
-  }
 
-  async function executeSaveBranch() {
     setSaving(true);
     setError(null);
 
@@ -104,16 +98,13 @@ export function BranchModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan data cabang.");
-        setConfirmSaveOpen(false);
         return;
       }
 
-      setConfirmSaveOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan cabang.");
-      setConfirmSaveOpen(false);
     } finally {
       setSaving(false);
     }
@@ -236,20 +227,6 @@ export function BranchModal({
           </button>
         </div>
       </form>
-
-      <ConfirmActionModal
-        open={confirmSaveOpen}
-        title={
-          initialBranch
-            ? "Konfirmasi Perubahan Data Cabang"
-            : "Konfirmasi Tambah Cabang Baru"
-        }
-        description={`Apakah Anda yakin ingin menyimpan data cabang "${namaCabang}" (${kota}) ke dalam database?`}
-        confirmText={initialBranch ? "Ya, Perbarui Cabang" : "Ya, Simpan Cabang"}
-        loading={saving}
-        onConfirm={executeSaveBranch}
-        onCancel={() => setConfirmSaveOpen(false)}
-      />
     </div>
   );
 }
@@ -387,18 +364,16 @@ export function IphoneUnitModal({
   const [newVarDesc, setNewVarDesc] = useState("");
 
   const [saving, setSaving] = useState(false);
-  const [confirmSaveUnitOpen, setConfirmSaveUnitOpen] = useState(false);
-  const [confirmSaveVariantOpen, setConfirmSaveVariantOpen] = useState(false);
   const [confirmDeleteVariantIdx, setConfirmDeleteVariantIdx] = useState<
     number | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const [variantError, setVariantError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setConfirmSaveUnitOpen(false);
-    setConfirmSaveVariantOpen(false);
+    setVariantError(null);
     setConfirmDeleteVariantIdx(null);
     setEditingVariantIdx(null);
 
@@ -451,7 +426,7 @@ export function IphoneUnitModal({
       setImageUrl("");
       setUploadedFileName("");
       setDeskripsi(
-        "Unit resmi Grade-A terawat, kamera jernih 4K, dan bebas akun iCloud."
+        "iPhone pilihan dengan desain premium dan performa optimal. Dilengkapi kamera berkualitas tinggi untuk mengabadikan setiap momen, serta siap digunakan untuk berbagai kebutuhan. Informasi kondisi, spesifikasi, dan kelengkapan unit tersedia pada detail perangkat."
       );
       setUnitVariants([
         {
@@ -734,38 +709,40 @@ export function IphoneUnitModal({
     setNewVarBadge(isAutoDiscountBadge ? "" : target.badge || "");
     setNewVarDesc(target.promo_description || "");
     setError(null);
+    setVariantError(null);
   }
 
-  function handleRequestSaveVariant() {
+  async function handleRequestSaveVariant() {
     const parsedHarga = Number(newVarHarga);
     if (!newVarName.trim() || !Number.isFinite(parsedHarga) || parsedHarga <= 0) {
-      setError("Nama varian dan harga normal (> 0) wajib diisi.");
+      setVariantError(
+        "Silakan isi Nama Paket Durasi dan Harga Normal (> 0) terlebih dahulu."
+      );
       return;
     }
 
     const parsedPromo = newVarPromo.trim() ? Number(newVarPromo) : null;
     if (parsedPromo !== null) {
       if (parsedPromo <= 0 || parsedPromo >= parsedHarga) {
-        setError(
+        setVariantError(
           "Harga promo harus lebih dari 0 dan lebih kecil dari harga normal."
         );
         return;
       }
       if (!newVarStart || !newVarEnd) {
-        setError(
-          "Jika mengisi harga promo, tanggal mulai dan akhir promo wajib diisi."
+        setVariantError(
+          "Isi tanggal Mulai Promo dan Akhir Promo terlebih dahulu sebelum menyimpan varian diskon."
+        );
+        return;
+      }
+      if (newVarStart > newVarEnd) {
+        setVariantError(
+          "Tanggal Mulai Promo tidak boleh melebihi Tanggal Akhir Promo."
         );
         return;
       }
     }
 
-    setError(null);
-    setConfirmSaveVariantOpen(true);
-  }
-
-  async function executeSaveVariantDraft() {
-    const parsedHarga = Number(newVarHarga);
-    const parsedPromo = newVarPromo.trim() ? Number(newVarPromo) : null;
     const finalBadge = resolveVariantBadge(
       parsedHarga,
       parsedPromo,
@@ -773,12 +750,12 @@ export function IphoneUnitModal({
     );
 
     setError(null);
+    setVariantError(null);
 
     if (editingVariantIdx !== null) {
       // Updating an existing variant in unitVariants
       const target = unitVariants[editingVariantIdx];
       if (!target) {
-        setConfirmSaveVariantOpen(false);
         return;
       }
 
@@ -802,7 +779,6 @@ export function IphoneUnitModal({
           const json = await res.json();
           if (!res.ok || !json.success) {
             setError(json.message || "Gagal memperbarui varian harga.");
-            setConfirmSaveVariantOpen(false);
             return;
           }
           setUnitVariants((prev) =>
@@ -827,7 +803,6 @@ export function IphoneUnitModal({
           onSaved();
         } catch {
           setError("Gagal menghubungi server saat memperbarui varian harga.");
-          setConfirmSaveVariantOpen(false);
           return;
         } finally {
           setSaving(false);
@@ -852,7 +827,6 @@ export function IphoneUnitModal({
         );
       }
 
-      setConfirmSaveVariantOpen(false);
       resetVariantForm();
       return;
     }
@@ -879,7 +853,6 @@ export function IphoneUnitModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal menambahkan varian harga.");
-          setConfirmSaveVariantOpen(false);
           return;
         }
         setUnitVariants((prev) => [
@@ -901,7 +874,6 @@ export function IphoneUnitModal({
         onSaved();
       } catch {
         setError("Gagal menghubungi server untuk menambah varian harga.");
-        setConfirmSaveVariantOpen(false);
         return;
       } finally {
         setSaving(false);
@@ -922,7 +894,6 @@ export function IphoneUnitModal({
       ]);
     }
 
-    setConfirmSaveVariantOpen(false);
     resetVariantForm();
   }
 
@@ -965,7 +936,7 @@ export function IphoneUnitModal({
     setConfirmDeleteVariantIdx(null);
   }
 
-  function handleFormSubmit(e: React.FormEvent) {
+  async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (
       !branchId ||
@@ -978,11 +949,7 @@ export function IphoneUnitModal({
       setError("Seluruh spesifikasi wajib unit iPhone harus dilengkapi.");
       return;
     }
-    setError(null);
-    setConfirmSaveUnitOpen(true);
-  }
 
-  async function executeSaveUnit() {
     const formattedBh = batteryHealth.trim().includes("%")
       ? batteryHealth.trim()
       : `${batteryHealth.trim()}%`;
@@ -1016,7 +983,6 @@ export function IphoneUnitModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan unit iPhone.");
-        setConfirmSaveUnitOpen(false);
         return;
       }
 
@@ -1047,12 +1013,10 @@ export function IphoneUnitModal({
         }
       }
 
-      setConfirmSaveUnitOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan saat menyimpan data unit iPhone.");
-      setConfirmSaveUnitOpen(false);
     } finally {
       setSaving(false);
     }
@@ -1428,7 +1392,7 @@ export function IphoneUnitModal({
                     ? `Edit Paket Durasi: ${
                         unitVariants[editingVariantIdx]?.nama_varian || ""
                       }`
-                    : "+ Tambah Paket Durasi & Harga Sewa"}
+                    : "+ Tambah Harga Sewa"}
                 </p>
                 {editingVariantIdx !== null && (
                   <button
@@ -1499,34 +1463,68 @@ export function IphoneUnitModal({
                   <input
                     type="number"
                     value={newVarPromo}
-                    onChange={(e) => setNewVarPromo(e.target.value)}
+                    onChange={(e) => {
+                      setNewVarPromo(e.target.value);
+                      if (variantError) setVariantError(null);
+                    }}
                     placeholder="Kosongkan jika tanpa diskon"
                     className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Mulai Promo (YYYY-MM-DD)
+                    Mulai Promo{" "}
+                    {newVarPromo.trim() ? (
+                      <span className="font-bold text-amber-700">*Wajib</span>
+                    ) : (
+                      "(YYYY-MM-DD)"
+                    )}
                   </label>
                   <input
                     type="date"
                     value={newVarStart}
-                    onChange={(e) => setNewVarStart(e.target.value)}
-                    className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    onChange={(e) => {
+                      setNewVarStart(e.target.value);
+                      if (variantError) setVariantError(null);
+                    }}
+                    className={`w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border focus:border-[#0071E3] focus:outline-none ${
+                      variantError && newVarPromo.trim() && !newVarStart
+                        ? "border-red-500 ring-2 ring-red-500/20"
+                        : "border-[#D2D2D7]/70"
+                    }`}
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Akhir Promo (YYYY-MM-DD)
+                    Akhir Promo{" "}
+                    {newVarPromo.trim() ? (
+                      <span className="font-bold text-amber-700">*Wajib</span>
+                    ) : (
+                      "(YYYY-MM-DD)"
+                    )}
                   </label>
                   <input
                     type="date"
                     value={newVarEnd}
-                    onChange={(e) => setNewVarEnd(e.target.value)}
-                    className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    onChange={(e) => {
+                      setNewVarEnd(e.target.value);
+                      if (variantError) setVariantError(null);
+                    }}
+                    className={`w-full rounded-xl bg-white px-3 py-2 text-[12.5px] border focus:border-[#0071E3] focus:outline-none ${
+                      variantError && newVarPromo.trim() && !newVarEnd
+                        ? "border-red-500 ring-2 ring-red-500/20"
+                        : "border-[#D2D2D7]/70"
+                    }`}
                   />
                 </div>
               </div>
+
+              {variantError && (
+                <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[12px] font-semibold text-amber-800">
+                  <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                  <span>{variantError}</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <input
@@ -1585,46 +1583,10 @@ export function IphoneUnitModal({
       </form>
 
       <ConfirmActionModal
-        open={confirmSaveUnitOpen}
-        title={
-          initialUnit
-            ? "Konfirmasi Simpan Perubahan Unit"
-            : "Konfirmasi Tambah Unit iPhone Baru"
-        }
-        description={`Apakah Anda yakin ingin menyimpan spesifikasi unit "${namaUnit}" (${tipe} • ${storage} • ${warna}) ke dalam database?`}
-        confirmText={initialUnit ? "Ya, Perbarui Unit" : "Ya, Simpan Unit"}
-        loading={saving}
-        onConfirm={executeSaveUnit}
-        onCancel={() => setConfirmSaveUnitOpen(false)}
-      />
-
-      <ConfirmActionModal
-        open={confirmSaveVariantOpen}
-        title={
-          editingVariantIdx !== null
-            ? "Konfirmasi Simpan Perubahan Varian Harga"
-            : "Konfirmasi Tambah Varian Harga"
-        }
-        description={`Apakah Anda yakin ingin ${
-          editingVariantIdx !== null ? "memperbarui" : "menambahkan"
-        } paket durasi "${newVarName}" dengan harga ${formatRupiah(
-          Number(newVarPromo || newVarHarga) || 0
-        )}?`}
-        confirmText={
-          editingVariantIdx !== null
-            ? "Ya, Simpan Perubahan"
-            : "Ya, Tambahkan Varian"
-        }
-        loading={saving}
-        onConfirm={executeSaveVariantDraft}
-        onCancel={() => setConfirmSaveVariantOpen(false)}
-      />
-
-      <ConfirmActionModal
         open={confirmDeleteVariantIdx !== null}
         variant="danger"
         title="Konfirmasi Hapus Varian Harga"
-        description={`Apakah Anda yakin ingin menghapus paket durasi "${
+        description={`Apakah Anda yakin ingin menghapus varian harga "${
           confirmDeleteVariantIdx !== null
             ? unitVariants[confirmDeleteVariantIdx]?.nama_varian || ""
             : ""
@@ -1641,6 +1603,43 @@ export function IphoneUnitModal({
 // ======================================================
 // 3. MODAL TAMBAH / UPDATE TRANSAKSI SEWA (Image 6)
 // ======================================================
+
+// Parse durasi paket (contoh: "1 Hari (24 Jam)", "3 Hari", "12 Jam", "1 Minggu", "1 Bulan") menjadi jam
+function getVariantDurationHours(namaVarian: string | null | undefined): number {
+  const raw = (namaVarian || "").toLowerCase();
+  const num = (re: RegExp) => {
+    const m = raw.match(re);
+    return m ? parseFloat(m[1].replace(",", ".")) : null;
+  };
+  const bulan = num(/(\d+(?:[.,]\d+)?)\s*bulan/);
+  if (bulan) return bulan * 30 * 24;
+  const minggu = num(/(\d+(?:[.,]\d+)?)\s*minggu/);
+  if (minggu) return minggu * 7 * 24;
+  const hari = num(/(\d+(?:[.,]\d+)?)\s*hari/);
+  if (hari) return hari * 24;
+  const jam = num(/(\d+(?:[.,]\d+)?)\s*jam/);
+  if (jam) return jam;
+  if (raw.includes("mingguan")) return 7 * 24;
+  if (raw.includes("bulanan")) return 30 * 24;
+  return 24;
+}
+
+function computeReturnSchedule(
+  pickupDate: string,
+  pickupTime: string,
+  hours: number
+): { date: string; time: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(pickupDate)) return null;
+  const [y, m, d] = pickupDate.split("-").map(Number);
+  const [hh, mm] = (pickupTime || "14:00").slice(0, 5).split(":").map(Number);
+  const dt = new Date(y, m - 1, d, hh || 0, mm || 0, 0, 0);
+  dt.setTime(dt.getTime() + hours * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`,
+    time: `${pad(dt.getHours())}:${pad(dt.getMinutes())}`,
+  };
+}
 interface RentalModalProps {
   open: boolean;
   initialRental: RentalTransaction | null;
@@ -1687,13 +1686,11 @@ export function RentalModal({
   const [catatan, setCatatan] = useState("");
 
   const [saving, setSaving] = useState(false);
-  const [confirmSaveRentalOpen, setConfirmSaveRentalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setConfirmSaveRentalOpen(false);
     setSelectedCustomerId("");
 
     const today = new Date();
@@ -1747,8 +1744,13 @@ export function RentalModal({
       setPriceVariantId(firstVar?.id || "");
       setTanggalPengambilan(todayStr);
       setJamPengambilan("14:00");
-      setTanggalPengembalian(tomorrowStr);
-      setJamPengembalian("14:00");
+      const autoReturn = computeReturnSchedule(
+        todayStr,
+        "14:00",
+        getVariantDurationHours(firstVar?.nama_varian)
+      );
+      setTanggalPengembalian(autoReturn?.date || tomorrowStr);
+      setJamPengembalian(autoReturn?.time || "14:00");
       setTotalBayar(String(initialPrice));
       setDp(String(initialPrice));
       setStatusSewa("terjadwal");
@@ -1770,6 +1772,26 @@ export function RentalModal({
       (v.is_active || v.id === initialRental?.price_variant_id)
   );
 
+  function applyAutoReturn(
+    variant: PriceVariant | null | undefined,
+    pickupDate = tanggalPengambilan,
+    pickupTime = jamPengambilan
+  ) {
+    if (!variant) return;
+    const next = computeReturnSchedule(
+      pickupDate,
+      pickupTime,
+      getVariantDurationHours(variant.nama_varian)
+    );
+    if (next) {
+      setTanggalPengembalian(next.date);
+      setJamPengembalian(next.time);
+    }
+  }
+
+  const selectedVariantObj =
+    priceVariants.find((v) => v.id === priceVariantId) || null;
+
   function handleBranchChange(newBranchId: string) {
     setBranchId(newBranchId);
     const unitsInBranch = iphones.filter(
@@ -1787,6 +1809,7 @@ export function RentalModal({
         const price = v0.harga_promo ?? v0.harga;
         setTotalBayar(String(price));
         setDp(String(price));
+        applyAutoReturn(v0);
       }
     } else {
       setPriceVariantId("");
@@ -1808,6 +1831,7 @@ export function RentalModal({
       const price = v0.harga_promo ?? v0.harga;
       setTotalBayar(String(price));
       setDp(String(price));
+      applyAutoReturn(v0);
     }
   }
 
@@ -1816,13 +1840,14 @@ export function RentalModal({
     const price = v.harga_promo ?? v.harga;
     setTotalBayar(String(price));
     setDp(String(price));
+    applyAutoReturn(v);
   }
 
   const numTotal = Number(totalBayar) || 0;
   const numDp = Number(dp) || 0;
   const sisaBayar = Math.max(0, numTotal - numDp);
 
-  function handleFormSubmit(e: React.FormEvent) {
+  async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!branchId || !iphoneId || !priceVariantId) {
       setError(
@@ -1834,11 +1859,7 @@ export function RentalModal({
       setError("Nama lengkap dan nomor WhatsApp pelanggan wajib diisi.");
       return;
     }
-    setError(null);
-    setConfirmSaveRentalOpen(true);
-  }
 
-  async function executeSaveRental() {
     setSaving(true);
     setError(null);
 
@@ -1866,7 +1887,6 @@ export function RentalModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal memperbarui transaksi rental.");
-          setConfirmSaveRentalOpen(false);
           return;
         }
       } else {
@@ -1882,6 +1902,8 @@ export function RentalModal({
           jam_pengembalian: jamPengembalian.slice(0, 5),
           total_bayar: numTotal,
           dp: numDp,
+          status_sewa:
+            statusSewa === "sedang_disewa" ? "sedang_disewa" : "terjadwal",
           lokasi_penggunaan: lokasiPenggunaan.trim() || null,
           jaminan: jaminan.trim() || null,
           catatan: catatan.trim() || null,
@@ -1899,17 +1921,14 @@ export function RentalModal({
         const json = await res.json();
         if (!res.ok || !json.success) {
           setError(json.message || "Gagal membuat transaksi penyewaan.");
-          setConfirmSaveRentalOpen(false);
           return;
         }
       }
 
-      setConfirmSaveRentalOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan transaksi.");
-      setConfirmSaveRentalOpen(false);
     } finally {
       setSaving(false);
     }
@@ -2132,38 +2151,64 @@ export function RentalModal({
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Ambil
+                    </span>
                     <input
                       type="date"
                       required
                       value={tanggalPengambilan}
-                      onChange={(e) => setTanggalPengambilan(e.target.value)}
+                      onChange={(e) => {
+                        setTanggalPengambilan(e.target.value);
+                        applyAutoReturn(
+                          selectedVariantObj,
+                          e.target.value,
+                          jamPengambilan
+                        );
+                      }}
                       className="w-full rounded-xl bg-[#F5F5F7] px-3 py-2 text-[12px] font-medium border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
                     />
                     <input
                       type="time"
                       required
                       value={jamPengambilan}
-                      onChange={(e) => setJamPengambilan(e.target.value)}
+                      onChange={(e) => {
+                        setJamPengambilan(e.target.value);
+                        applyAutoReturn(
+                          selectedVariantObj,
+                          tanggalPengambilan,
+                          e.target.value
+                        );
+                      }}
                       className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12px] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Kembali (Otomatis)
+                    </span>
                     <input
                       type="date"
                       required
                       value={tanggalPengembalian}
                       onChange={(e) => setTanggalPengembalian(e.target.value)}
-                      className="w-full rounded-xl bg-[#F5F5F7] px-3 py-2 text-[12px] font-medium border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl bg-[#E8F2FF]/60 px-3 py-2 text-[12px] font-medium border border-[#0071E3]/20 focus:border-[#0071E3] focus:bg-white focus:outline-none"
                     />
                     <input
                       type="time"
                       required
                       value={jamPengembalian}
                       onChange={(e) => setJamPengembalian(e.target.value)}
-                      className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12px] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl bg-[#E8F2FF]/60 px-3 py-1.5 text-[12px] border border-[#0071E3]/20 focus:border-[#0071E3] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
+                {selectedVariantObj && (
+                  <p className="mt-1.5 text-[10.5px] text-[#0071E3]">
+                    Jadwal kembali dihitung otomatis dari paket &quot;
+                    {selectedVariantObj.nama_varian}&quot; (tetap bisa diubah manual).
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -2226,42 +2271,48 @@ export function RentalModal({
             </div>
           </div>
 
-          {/* 4. STATUS SEWA (WHEN EDITING) & CATATAN */}
+          {/* 4. STATUS SEWA & CATATAN */}
           <div className="space-y-3">
-            {initialRental && (
-              <div>
-                <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Update Status Sewa
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(
-                    [
-                      { id: "terjadwal", label: "Terjadwal" },
+            <div>
+              <label className="block text-[10.5px] font-bold uppercase tracking-widest text-[#86868B] mb-1.5">
+                {initialRental ? "4. UPDATE STATUS SEWA" : "4. STATUS SEWA AWAL"}
+              </label>
+              <div
+                className={`grid gap-2 ${
+                  initialRental ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2"
+                }`}
+              >
+                {(initialRental
+                  ? ([
+                      { id: "terjadwal", label: "Reservasi (Terjadwal)" },
                       { id: "sedang_disewa", label: "Sedang Disewa" },
                       { id: "selesai", label: "Selesai" },
                       { id: "dibatalkan", label: "Dibatalkan" },
-                    ] as const
-                  ).map((st) => (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setStatusSewa(st.id)}
-                      className={`rounded-xl py-2 text-[12px] font-semibold transition-all cursor-pointer ${
-                        statusSewa === st.id
-                          ? "bg-[#0071E3] text-white shadow-xs"
-                          : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF]"
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
+                    ] as const)
+                  : ([
+                      { id: "terjadwal", label: "Reservasi (Terjadwal)" },
+                      { id: "sedang_disewa", label: "Sedang Disewa" },
+                    ] as const)
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setStatusSewa(st.id)}
+                    className={`rounded-xl py-2.5 px-3 text-[12px] font-semibold transition-all cursor-pointer ${
+                      statusSewa === st.id
+                        ? "bg-[#0071E3] text-white shadow-xs"
+                        : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF]"
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
               </div>
-            )}
+            </div>
 
             <div>
               <label className="block text-[10.5px] font-bold uppercase tracking-widest text-[#86868B] mb-1.5">
-                4. CATATAN
+                5. CATATAN
               </label>
               <textarea
                 rows={2}
@@ -2299,24 +2350,6 @@ export function RentalModal({
           </button>
         </div>
       </form>
-
-      <ConfirmActionModal
-        open={confirmSaveRentalOpen}
-        title={
-          initialRental
-            ? "Konfirmasi Pembaruan Transaksi Sewa"
-            : "Konfirmasi Buat Transaksi Sewa Baru"
-        }
-        description={`Apakah Anda yakin ingin menyimpan data transaksi penyewaan untuk pelanggan "${namaPelanggan}" dengan total tagihan ${formatRupiah(
-          numTotal
-        )}?`}
-        confirmText={
-          initialRental ? "Ya, Perbarui Transaksi" : "Ya, Simpan Transaksi"
-        }
-        loading={saving}
-        onConfirm={executeSaveRental}
-        onCancel={() => setConfirmSaveRentalOpen(false)}
-      />
     </div>
   );
 }
@@ -2355,13 +2388,11 @@ export function ExpenseModal({
   const [deskripsi, setDeskripsi] = useState("");
   const [nominal, setNominal] = useState("");
   const [saving, setSaving] = useState(false);
-  const [confirmSaveExpenseOpen, setConfirmSaveExpenseOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setConfirmSaveExpenseOpen(false);
 
     if (initialExpense) {
       setTanggal(initialExpense.tanggal);
@@ -2387,19 +2418,14 @@ export function ExpenseModal({
 
   if (!open) return null;
 
-  function handleFormSubmit(e: React.FormEvent) {
+  async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
     const numNominal = Number(nominal);
     if (!branchId || !tanggal || !Number.isFinite(numNominal) || numNominal <= 0) {
       setError("Cabang, tanggal, dan nominal (> 0) wajib diisi.");
       return;
     }
-    setError(null);
-    setConfirmSaveExpenseOpen(true);
-  }
 
-  async function executeSaveExpense() {
-    const numNominal = Number(nominal);
     const combinedKeterangan = deskripsi.trim()
       ? `[${kategori}] ${deskripsi.trim()}`
       : `[${kategori}] Pengeluaran Operasional`;
@@ -2427,16 +2453,13 @@ export function ExpenseModal({
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message || "Gagal menyimpan data pengeluaran.");
-        setConfirmSaveExpenseOpen(false);
         return;
       }
 
-      setConfirmSaveExpenseOpen(false);
       onSaved();
       onClose();
     } catch {
       setError("Terjadi kesalahan jaringan saat menyimpan pengeluaran.");
-      setConfirmSaveExpenseOpen(false);
     } finally {
       setSaving(false);
     }
@@ -2620,24 +2643,6 @@ export function ExpenseModal({
           </div>
         </div>
       </form>
-
-      <ConfirmActionModal
-        open={confirmSaveExpenseOpen}
-        title={
-          initialExpense
-            ? "Konfirmasi Perubahan Pengeluaran"
-            : "Konfirmasi Input Pengeluaran Baru"
-        }
-        description={`Apakah Anda yakin ingin mencatat pengeluaran "${
-          deskripsi || kategori
-        }" sebesar ${formatRupiah(Number(nominal) || 0)} pada jurnal kas?`}
-        confirmText={
-          initialExpense ? "Ya, Perbarui Pengeluaran" : "Ya, Simpan Pengeluaran"
-        }
-        loading={saving}
-        onConfirm={executeSaveExpense}
-        onCancel={() => setConfirmSaveExpenseOpen(false)}
-      />
     </div>
   );
 }
@@ -2709,12 +2714,28 @@ export function IphoneCatalogDetailModal({
 
             <div className="flex-1 space-y-3 text-center sm:text-left">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0071E3] shadow-2xs">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3]" />
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold shadow-2xs border ${
+                    unit.status === "perawatan"
+                      ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                      : unit.status === "nonaktif"
+                      ? "bg-red-50 text-red-700 border-red-200/80"
+                      : "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      unit.status === "perawatan"
+                        ? "bg-amber-500"
+                        : unit.status === "nonaktif"
+                        ? "bg-red-500"
+                        : "bg-emerald-500"
+                    }`}
+                  />
                   {unit.status === "aktif"
                     ? "Tersedia Hari Ini"
                     : unit.status === "perawatan"
-                    ? "Sedang Perawatan"
+                    ? "Perawatan"
                     : "Nonaktif"}
                 </span>
                 {unit.highlight_badge && (
@@ -2802,7 +2823,7 @@ export function IphoneCatalogDetailModal({
           {/* Price Variants Read-Only List */}
           <div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-[#0071E3] mb-3">
-              PAKET DURASI &amp; HARGA SEWA ({unitVariants.length} PAKET)
+              HARGA SEWA ({unitVariants.length} PAKET)
             </p>
             {unitVariants.length === 0 ? (
               <div className="rounded-2xl bg-[#F5F5F7] p-4 text-center text-[12.5px] text-[#86868B]">

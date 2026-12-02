@@ -51,7 +51,9 @@ export interface IphoneUnit {
   availability_label?: string;
   price_per_day?: number | null;
   original_price_per_day?: number | null;
+  display_variant_name?: string | null;
   discount_percent?: number | null;
+  has_active_promo?: boolean;
   variants?: PriceVariant[];
 }
 
@@ -122,27 +124,28 @@ export function getColorHex(colorName: string): string {
 }
 
 export function isPromoValid(variant: PriceVariant): boolean {
-  if (
-    variant.harga_promo === null ||
-    variant.harga_promo === undefined ||
-    variant.harga_promo <= 0 ||
-    variant.harga_promo >= variant.harga
-  ) {
-    return false;
-  }
+  const harga = Number(variant.harga);
+  const hargaPromo =
+    variant.harga_promo === null || variant.harga_promo === undefined
+      ? null
+      : Number(variant.harga_promo);
 
-  if (!variant.promo_start || !variant.promo_end) {
-    return true;
-  }
-
-  const today = new Date().toISOString().slice(0, 10);
-  return today >= variant.promo_start && today <= variant.promo_end;
+  return (
+    hargaPromo !== null &&
+    Number.isFinite(harga) &&
+    Number.isFinite(hargaPromo) &&
+    hargaPromo > 0 &&
+    hargaPromo < harga
+  );
 }
 
 export function getEffectivePrice(variant: PriceVariant): number {
-  return isPromoValid(variant) && variant.harga_promo
-    ? variant.harga_promo
-    : variant.harga;
+  const harga = Number(variant.harga);
+  const hargaPromo =
+    variant.harga_promo === null || variant.harga_promo === undefined
+      ? null
+      : Number(variant.harga_promo);
+  return isPromoValid(variant) && hargaPromo ? hargaPromo : harga;
 }
 
 export function enrichBranchWithUnits(
@@ -178,37 +181,91 @@ export function enrichIphoneUnit(
     .filter((v) => v.iphone_id === unit.id && v.is_active !== false)
     .sort((a, b) => getEffectivePrice(a) - getEffectivePrice(b));
 
-  // Cari varian utama (prioritaskan 1 hari / 24 jam, atau harga terendah)
-  const primaryVariant =
+  // Cari semua varian yang memiliki promo diskon aktif
+  const activePromoVariants = unitVariants.filter((v) => isPromoValid(v));
+
+  let bestPromoVariant: PriceVariant | null = null;
+  let bestDiscountPct = 0;
+  for (const v of activePromoVariants) {
+    const h = Number(v.harga);
+    const hp = Number(v.harga_promo);
+    if (Number.isFinite(h) && Number.isFinite(hp) && h > 0 && hp > 0 && hp < h) {
+      const pct = Math.round(((h - hp) / h) * 100);
+      if (pct > bestDiscountPct) {
+        bestDiscountPct = pct;
+        bestPromoVariant = v;
+      }
+    }
+  }
+
+  // Cari varian harian (1 hari / 24 jam / harian)
+  const dailyVariant =
     unitVariants.find(
       (v) =>
         v.nama_varian.toLowerCase().includes("1 hari") ||
         v.nama_varian.toLowerCase().includes("24 jam") ||
         v.nama_varian.toLowerCase().includes("harian")
-    ) || unitVariants[0] || null;
+    ) || null;
 
-  const promoActive = primaryVariant ? isPromoValid(primaryVariant) : false;
-  const effectivePrice = primaryVariant
-    ? getEffectivePrice(primaryVariant)
+  // Prioritaskan varian harian jika sedang promo; jika tidak, tampilkan varian yang berdiskon agar harga coret & harga diskon tampil akurat
+  const displayVariant =
+    (dailyVariant && isPromoValid(dailyVariant) ? dailyVariant : null) ||
+    bestPromoVariant ||
+    dailyVariant ||
+    unitVariants[0] ||
+    null;
+
+  const promoActive = displayVariant ? isPromoValid(displayVariant) : false;
+  const effectivePrice = displayVariant
+    ? getEffectivePrice(displayVariant)
     : null;
   const originalPrice =
-    primaryVariant && promoActive ? primaryVariant.harga : null;
+    displayVariant && promoActive ? Number(displayVariant.harga) : null;
 
-  const discountPct =
+  const primaryDiscountPct =
     originalPrice && effectivePrice && originalPrice > effectivePrice
       ? Math.round(((originalPrice - effectivePrice) / originalPrice) * 100)
       : null;
 
+  const discountPct =
+    primaryDiscountPct && primaryDiscountPct > 0
+      ? primaryDiscountPct
+      : bestDiscountPct > 0
+      ? bestDiscountPct
+      : null;
+
+  const hasActivePromo = activePromoVariants.length > 0;
+
+  // Prioritaskan badge manual dari varian promo aktif, lalu badge otomatis "DISKON X%", lalu badge manual lainnya
+  const promoBadgeFromDb =
+    (promoActive && displayVariant?.badge?.trim()) ||
+    bestPromoVariant?.badge?.trim() ||
+    activePromoVariants.find((v) => v.badge && v.badge.trim())?.badge?.trim() ||
+    null;
+
+  const anyManualBadge =
+    unitVariants.find((v) => v.badge && v.badge.trim())?.badge?.trim() || null;
+
   const badgeFromDb =
-    unitVariants.find((v) => v.badge && v.badge.trim())?.badge ||
-    (discountPct ? `DISKON ${discountPct}%` : null);
+    promoBadgeFromDb ||
+    (discountPct ? `DISKON ${discountPct}%` : null) ||
+    anyManualBadge;
+
+  const rawVariantName = displayVariant?.nama_varian?.trim() || null;
+  const normalizedVariantLabel = rawVariantName
+    ? /^(1\s*hari(\s*\(24\s*jam\))?|24\s*jam|harian)$/i.test(rawVariantName)
+      ? "hari"
+      : rawVariantName.toLowerCase()
+    : "hari";
 
   return {
     ...unit,
     color_hex: getColorHex(unit.warna),
     price_per_day: effectivePrice,
     original_price_per_day: originalPrice,
+    display_variant_name: normalizedVariantLabel,
     discount_percent: discountPct,
+    has_active_promo: hasActivePromo,
     highlight_badge: badgeFromDb,
     availability_label:
       unit.status === "aktif"
