@@ -1087,7 +1087,7 @@ function AdminConsoleContent() {
         <div
           className={
             activeTab === "live-chat"
-              ? "p-4 sm:p-6 max-w-7xl w-full mx-auto"
+              ? "p-2.5 sm:p-4 lg:p-6 max-w-7xl w-full mx-auto"
               : "p-4 sm:p-8 max-w-7xl w-full mx-auto space-y-8"
           }
         >
@@ -2432,7 +2432,7 @@ function AdminConsoleContent() {
                     {/* Header Row */}
                     <div className="grid grid-cols-[170px_1fr] gap-3 pb-2 border-b border-[#F5F5F7] text-[11px] font-semibold text-[#86868B] items-center">
                       <div>PERANGKAT</div>
-                      <div className="grid grid-cols-7 gap-1.5">
+                      <div className="grid grid-cols-7">
                         {timelineDays.map((d) => (
                           <div
                             key={d.dateStr}
@@ -2509,24 +2509,22 @@ function AdminConsoleContent() {
                               </p>
                             </div>
 
-                            {/* 7-Day Track with Continuous Transaction Bars */}
-                            <div className="relative h-12">
-                              {/* Empty Day Backdrop Slots */}
-                              <div className="grid grid-cols-7 gap-1.5 h-full">
+                            {/* Unified Continuous 7-Day Track with Matching-Radius Rental Bars */}
+                            <div className="relative h-12 rounded-xl bg-[#F5F5F7]/70 border border-[#D2D2D7]/55 overflow-hidden">
+                              {/* Continuous Backdrop Track (No Split Boxes) */}
+                              <div className="grid grid-cols-7 h-full divide-x divide-[#D2D2D7]/40">
                                 {timelineDays.map((day) => (
                                   <div
                                     key={day.dateStr}
-                                    className={`h-full rounded-xl ${
-                                      day.isToday
-                                        ? "bg-[#E8F2FF]/35 border border-[#0071E3]/15"
-                                        : "bg-[#F5F5F7]/50"
+                                    className={`h-full ${
+                                      day.isToday ? "bg-[#E8F2FF]/35" : ""
                                     }`}
                                   />
                                 ))}
                               </div>
 
                               {/* Continuous Multi-Day Rental Bars */}
-                              {unitRentals.map(({ rental, start, end }) => {
+                              {unitRentals.map(({ rental, start, end }, rIdx) => {
                                 const startIdx = Math.max(
                                   0,
                                   timelineDays.findIndex(
@@ -2551,6 +2549,10 @@ function AdminConsoleContent() {
                                 const continuesRight = end > windowEnd;
                                 const isOngoing =
                                   rental.status_sewa === "sedang_disewa";
+                                const hasAdjacentNext =
+                                  rIdx < unitRentals.length - 1 &&
+                                  timelineDays[endIdx + 1]?.dateStr ===
+                                    unitRentals[rIdx + 1]?.start;
 
                                 return (
                                   <button
@@ -2574,25 +2576,23 @@ function AdminConsoleContent() {
                                       5
                                     )})`}
                                     style={{
-                                      left: `calc(${
-                                        (startIdx / 7) * 100
-                                      }% + 2px)`,
-                                      width: `calc(${
-                                        (span / 7) * 100
-                                      }% - 4px)`,
+                                      left: `${(startIdx / 7) * 100}%`,
+                                      width: hasAdjacentNext
+                                        ? `calc(${(span / 7) * 100}% - 2px)`
+                                        : `${(span / 7) * 100}%`,
                                     }}
-                                    className={`absolute top-0.5 bottom-0.5 z-10 px-3 py-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:brightness-105 hover:shadow-md ${
+                                    className={`absolute inset-y-0 z-10 px-3 py-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:brightness-105 ${
                                       continuesLeft
-                                        ? "rounded-l-md"
+                                        ? "rounded-l-none"
                                         : "rounded-l-xl"
                                     } ${
                                       continuesRight
-                                        ? "rounded-r-md"
+                                        ? "rounded-r-none"
                                         : "rounded-r-xl"
                                     } ${
                                       isOngoing
-                                        ? "bg-[#0071E3] text-white shadow-xs"
-                                        : "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/35"
+                                        ? "bg-[#0071E3] text-white"
+                                        : "bg-[#E8F2FF] text-[#0071E3] ring-1 ring-inset ring-[#0071E3]/35"
                                     }`}
                                   >
                                     <div className="min-w-0 flex-1">

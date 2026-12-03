@@ -181,16 +181,39 @@ html.dark .bg-gradient-to-b.from-\[\#F5F5F7\] {
 
 /* Soft Blue Accent Surfaces */
 html[data-theme="dark"] .bg-\[\#E8F2FF\],
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/80,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/70,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/60,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/50,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/40,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/35,
 html[data-theme="dark"] .bg-\[\#F5F8FF\]\/70,
 html.dark .bg-\[\#E8F2FF\],
+html.dark .bg-\[\#E8F2FF\]\/80,
+html.dark .bg-\[\#E8F2FF\]\/70,
 html.dark .bg-\[\#E8F2FF\]\/60,
 html.dark .bg-\[\#E8F2FF\]\/50,
+html.dark .bg-\[\#E8F2FF\]\/40,
 html.dark .bg-\[\#E8F2FF\]\/35,
 html.dark .bg-\[\#F5F8FF\]\/70 {
   background-color: rgba(10, 132, 255, 0.16) !important;
+}
+
+/* Monthly Bar Chart Selected & Hover States in Dark Mode */
+html[data-theme="dark"] .monthly-bar-selected,
+html.dark .monthly-bar-selected {
+  background-color: rgba(10, 132, 255, 0.2) !important;
+  box-shadow: inset 0 0 0 1px rgba(59, 158, 255, 0.45) !important;
+}
+
+html[data-theme="dark"] .hover\:bg-\[\#F5F5F7\]:hover,
+html.dark .hover\:bg-\[\#F5F5F7\]:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+html[data-theme="dark"] .admin-pill-white > button,
+html.dark .admin-pill-white > button {
+  background-color: #1c1c1e !important;
 }
 
 /* Solid Apple Blue Accent */
@@ -293,14 +316,18 @@ html[data-theme="dark"] .border-\[\#D2D2D7\],
 html[data-theme="dark"] .border-\[\#D2D2D7\]\/80,
 html[data-theme="dark"] .border-\[\#D2D2D7\]\/70,
 html[data-theme="dark"] .border-\[\#D2D2D7\]\/60,
+html[data-theme="dark"] .border-\[\#D2D2D7\]\/55,
 html[data-theme="dark"] .border-\[\#D2D2D7\]\/50,
 html[data-theme="dark"] .border-\[\#D2D2D7\]\/40,
+html[data-theme="dark"] .divide-\[\#D2D2D7\]\/40 > :not(:last-child),
 html.dark .border-\[\#D2D2D7\],
 html.dark .border-\[\#D2D2D7\]\/80,
 html.dark .border-\[\#D2D2D7\]\/70,
 html.dark .border-\[\#D2D2D7\]\/60,
+html.dark .border-\[\#D2D2D7\]\/55,
 html.dark .border-\[\#D2D2D7\]\/50,
-html.dark .border-\[\#D2D2D7\]\/40 {
+html.dark .border-\[\#D2D2D7\]\/40,
+html.dark .divide-\[\#D2D2D7\]\/40 > :not(:last-child) {
   border-color: rgba(255, 255, 255, 0.11) !important;
 }
 

@@ -993,6 +993,7 @@ export function AdminLiveChatTab({
       ? toWaNumber(adminPhone)
       : fallbackWaNumber;
   const [showStatsPage, setShowStatsPage] = useState(false);
+  const [mobileInboxOpen, setMobileInboxOpen] = useState(false);
   const [conversations, setConversations] = useState<AdminChatConversation[]>(
     []
   );
@@ -1416,21 +1417,129 @@ export function AdminLiveChatTab({
     );
   }
 
+  const conversationListContent = (
+    <>
+      <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-[#F5F5F7]">
+        <span className="text-[12.5px] font-bold text-[#1D1D1F]">
+          Daftar Percakapan ({filteredConversations.length})
+        </span>
+        <div className="flex items-center gap-1 rounded-full bg-[#F5F5F7] p-0.5">
+          {(["all", "open", "closed"] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize cursor-pointer ${
+                statusFilter === st
+                  ? "bg-[#0071E3] text-white"
+                  : "text-[#6E6E73]"
+              }`}
+            >
+              {st === "all" ? "Semua" : st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 space-y-2 overflow-y-auto custom-scrollbar pr-1">
+        {filteredConversations.length === 0 ? (
+          <p className="py-10 text-center text-[12.5px] text-[#86868B]">
+            Belum ada percakapan masuk.
+          </p>
+        ) : (
+          filteredConversations.map((c) => {
+            const sv = surveys.find((s) => s.conversation_id === c.id);
+            const active = selectedConvId === c.id;
+            const hasUnread = unreadConvIds.has(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setSelectedConvId(c.id);
+                  setMobileInboxOpen(false);
+                }}
+                className={`w-full text-left rounded-2xl p-3.5 transition-all border cursor-pointer ${
+                  active
+                    ? "border-[#0071E3] bg-[#E8F2FF]/50 shadow-2xs"
+                    : "border-transparent bg-[#F5F5F7]/70 hover:bg-[#F5F5F7]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-[12.5px] font-bold text-[#1D1D1F] truncate">
+                    {hasUnread && (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[#0071E3] shadow-xs" />
+                    )}
+                    <span className="truncate">
+                      {sv
+                        ? `${sv.pekerjaan} (${sv.domisili})`
+                        : `Visitor #${c.id.slice(0, 6)}`}
+                    </span>
+                  </span>
+                  <span
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
+                      c.status === "open"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-gray-200 text-gray-600"
+                    }`}
+                  >
+                    {c.status === "open" && (
+                      <span className="relative flex h-1.5 w-1.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
+                        <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#10B981]" />
+                      </span>
+                    )}
+                    {c.status}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#6E6E73] truncate">
+                  {sv
+                    ? `${sv.tujuan_penyewaan} • Usia ${sv.rentang_usia}`
+                    : "Belum mengisi survei"}
+                </p>
+                <p className="mt-1 text-[10px] text-[#86868B]">
+                  ID: #{c.id.slice(0, 8)} •{" "}
+                  {formatChatDateTime(c.updated_at || c.created_at)}
+                </p>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </>
+  );
+
   return (
-    <div className="h-[calc(100dvh-7.5rem)] min-h-[520px] flex flex-col gap-4 overflow-hidden">
+    <div className="h-[calc(100dvh-5.25rem)] sm:h-[calc(100dvh-6.25rem)] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[520px] flex flex-col gap-2.5 lg:gap-4 overflow-hidden">
       <NotificationPopup
         message={incomingNotif}
         type="info"
         onClose={() => setIncomingNotif(null)}
       />
 
-      {/* Compact Top Header */}
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl sm:text-2xl font-bold text-[#1D1D1F]">
+      {/* Compact Top Header (Ultra-compact on mobile so chatroom fills the screen) */}
+      <div className="shrink-0 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          {/* Mobile Visitor List Drawer Trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileInboxOpen(true)}
+            className="lg:hidden relative inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D2D2D7]/80 px-3 py-1.5 text-[12px] font-semibold text-[#1D1D1F] shadow-2xs cursor-pointer"
+          >
+            <UserIcon className="h-3.5 w-3.5 text-[#0071E3]" />
+            <span>Pengunjung ({filteredConversations.length})</span>
+            {unreadConvIds.size > 0 && (
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#0071E3] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#0071E3]" />
+              </span>
+            )}
+          </button>
+
+          <h1 className="hidden lg:block text-2xl font-bold text-[#1D1D1F] truncate">
             Live Chat Concierge
           </h1>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700">
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 shrink-0">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-[#10B981]" />
@@ -1439,142 +1548,106 @@ export function AdminLiveChatTab({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowStatsPage(true)}
-            className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 py-2 text-[12px] font-semibold text-white shadow-xs shadow-[#0071E3]/25 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-3 sm:px-4 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] font-semibold text-white shadow-xs shadow-[#0071E3]/25 transition-all cursor-pointer"
           >
             <BarChartIcon className="h-3.5 w-3.5" />
-            <span>Statistik &amp; Insight Survei ({surveys.length})</span>
+            <span className="hidden sm:inline">
+              Statistik &amp; Insight Survei ({surveys.length})
+            </span>
+            <span className="sm:hidden">Survei ({surveys.length})</span>
           </button>
 
           <button
             type="button"
             onClick={loadConversationsAndSurveys}
-            className="inline-flex items-center gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+            title="Muat Ulang"
+            className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11.5px] sm:text-[12px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
           >
             <RefreshCwIcon className="h-3.5 w-3.5" />
-            <span>Muat Ulang</span>
+            <span className="hidden sm:inline">Muat Ulang</span>
           </button>
         </div>
       </div>
 
-      {/* Equal-Height 2-Column Workspace (Zero Page Scroll) */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left Inbox List (4 cols — Exact Same Height as Right Panel) */}
-        <div className="lg:col-span-4 h-full min-h-0 apple-card rounded-3xl bg-white p-4 flex flex-col gap-3 overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b border-[#F5F5F7]">
-            <span className="text-[12.5px] font-bold text-[#1D1D1F]">
-              Daftar Percakapan ({filteredConversations.length})
-            </span>
-            <div className="flex items-center gap-1 rounded-full bg-[#F5F5F7] p-0.5">
-              {(["all", "open", "closed"] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setStatusFilter(st)}
-                  className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold capitalize cursor-pointer ${
-                    statusFilter === st
-                      ? "bg-[#0071E3] text-white"
-                      : "text-[#6E6E73]"
-                  }`}
-                >
-                  {st === "all" ? "Semua" : st}
-                </button>
-              ))}
+      {/* Mobile Slide-Over Drawer for Visitor Selection */}
+      {mobileInboxOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <button
+            type="button"
+            aria-label="Tutup daftar pengunjung"
+            onClick={() => setMobileInboxOpen(false)}
+            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
+          />
+          <div className="relative z-10 w-[86vw] max-w-sm h-full bg-white p-4 flex flex-col gap-3 shadow-2xl border-r border-[#D2D2D7]/70">
+            <div className="shrink-0 flex items-center justify-between pb-1">
+              <div className="flex items-center gap-2">
+                <span className="text-[14px] font-bold text-[#1D1D1F]">
+                  Pilih Pengunjung
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                  Live
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileInboxOpen(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] text-[#6E6E73] text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
             </div>
-          </div>
-
-          <div className="flex-1 min-h-0 space-y-2 overflow-y-auto custom-scrollbar pr-1">
-            {filteredConversations.length === 0 ? (
-              <p className="py-10 text-center text-[12.5px] text-[#86868B]">
-                Belum ada percakapan masuk.
-              </p>
-            ) : (
-              filteredConversations.map((c) => {
-                const sv = surveys.find((s) => s.conversation_id === c.id);
-                const active = selectedConvId === c.id;
-                const hasUnread = unreadConvIds.has(c.id);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedConvId(c.id)}
-                    className={`w-full text-left rounded-2xl p-3.5 transition-all border cursor-pointer ${
-                      active
-                        ? "border-[#0071E3] bg-[#E8F2FF]/50 shadow-2xs"
-                        : "border-transparent bg-[#F5F5F7]/70 hover:bg-[#F5F5F7]"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-2 text-[12.5px] font-bold text-[#1D1D1F] truncate">
-                        {hasUnread && (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-[#0071E3] shadow-xs" />
-                        )}
-                        <span className="truncate">
-                          {sv
-                            ? `${sv.pekerjaan} (${sv.domisili})`
-                            : `Visitor #${c.id.slice(0, 6)}`}
-                        </span>
-                      </span>
-                      <span
-                        className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${
-                          c.status === "open"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-gray-200 text-gray-600"
-                        }`}
-                      >
-                        {c.status === "open" && (
-                          <span className="relative flex h-1.5 w-1.5">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#34D399] opacity-75" />
-                            <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[#10B981]" />
-                          </span>
-                        )}
-                        {c.status}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] text-[#6E6E73] truncate">
-                      {sv
-                        ? `${sv.tujuan_penyewaan} • Usia ${sv.rentang_usia}`
-                        : "Belum mengisi survei"}
-                    </p>
-                    <p className="mt-1 text-[10px] text-[#86868B]">
-                      ID: #{c.id.slice(0, 8)} •{" "}
-                      {formatChatDateTime(c.updated_at || c.created_at)}
-                    </p>
-                  </button>
-                );
-              })
-            )}
+            {conversationListContent}
           </div>
         </div>
+      )}
 
-        {/* Right Chat Window (8 cols — Exact Same Height as Left Panel) */}
-        <div className="lg:col-span-8 h-full min-h-0 flex flex-col">
+      {/* Workspace: Full-Screen Focused Chatroom on Mobile, Equal-Height 2-Column on Desktop */}
+      <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-5">
+        {/* Desktop Left Inbox List (4 cols — Exact Same Height as Right Panel) */}
+        <div className="hidden lg:flex lg:col-span-4 h-full min-h-0 apple-card rounded-3xl bg-white p-4 flex-col gap-3 overflow-hidden">
+          {conversationListContent}
+        </div>
+
+        {/* Right Chat Window (Full screen on Mobile, 8 cols on Desktop) */}
+        <div className="flex-1 lg:col-span-8 h-full min-h-0 flex flex-col">
           {!selectedConv ? (
-            <div className="h-full apple-card rounded-3xl bg-white p-12 flex items-center justify-center text-center text-[13px] text-[#86868B]">
-              Pilih salah satu percakapan di sebelah kiri untuk membuka pesan
-              dan hasil survei pengunjung.
+            <div className="h-full apple-card rounded-3xl bg-white p-8 sm:p-12 flex flex-col items-center justify-center text-center gap-4 text-[13px] text-[#86868B]">
+              <p>
+                Pilih salah satu percakapan untuk membuka pesan dan hasil survei
+                pengunjung.
+              </p>
+              <button
+                type="button"
+                onClick={() => setMobileInboxOpen(true)}
+                className="lg:hidden inline-flex items-center gap-2 rounded-full bg-[#0071E3] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-xs cursor-pointer"
+              >
+                <UserIcon className="h-4 w-4" />
+                <span>Buka Daftar Pengunjung ({filteredConversations.length})</span>
+              </button>
             </div>
           ) : (
-            <div className="h-full min-h-0 apple-card flex flex-col rounded-3xl bg-white overflow-hidden">
+            <div className="h-full min-h-0 apple-card flex flex-col rounded-2xl sm:rounded-3xl bg-white overflow-hidden">
               {/* Compact Sticky Chat & Survey Summary Header */}
-              <div className="shrink-0 px-5 py-3.5 border-b border-[#F5F5F7] bg-white space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="shrink-0 px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-[#F5F5F7] bg-white space-y-2">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[12px] font-bold text-[#0071E3]">
+                    <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[11.5px] sm:text-[12px] font-bold text-[#0071E3]">
                       {selectedSurvey
                         ? getInitials(selectedSurvey.pekerjaan)
                         : "V"}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-[13.5px] font-bold text-[#1D1D1F] truncate">
+                      <p className="text-[13px] sm:text-[13.5px] font-bold text-[#1D1D1F] truncate">
                         {selectedSurvey
                           ? `${selectedSurvey.pekerjaan} • ${selectedSurvey.domisili}`
                           : `Visitor #${selectedConv.id.slice(0, 8)}`}
                       </p>
-                      <div className="flex items-center gap-2 text-[11px] text-[#6E6E73]">
+                      <div className="flex items-center gap-2 text-[10.5px] sm:text-[11px] text-[#6E6E73]">
                         {selectedConv.status === "open" ? (
                           <span className="inline-flex items-center gap-1.5">
                             <span className="relative flex h-2 w-2">
@@ -1591,7 +1664,7 @@ export function AdminLiveChatTab({
                           <span>Sesi Ditutup</span>
                         )}
                         {selectedSurvey && (
-                          <span>
+                          <span className="hidden sm:inline">
                             • {selectedSurvey.jenis_kelamin},{" "}
                             {selectedSurvey.rentang_usia}
                           </span>
@@ -1605,7 +1678,7 @@ export function AdminLiveChatTab({
                     onClick={() =>
                       handleToggleConversationStatus(selectedConv)
                     }
-                    className="rounded-full bg-[#F5F5F7] hover:bg-red-50 px-3.5 py-1.5 text-[11px] font-semibold text-[#6E6E73] hover:text-red-600 transition-colors cursor-pointer"
+                    className="shrink-0 rounded-full bg-[#F5F5F7] hover:bg-red-50 px-3 sm:px-3.5 py-1.5 text-[10.5px] sm:text-[11px] font-semibold text-[#6E6E73] hover:text-red-600 transition-colors cursor-pointer"
                   >
                     {selectedConv.status === "open"
                       ? "Tutup Sesi"
@@ -1614,21 +1687,21 @@ export function AdminLiveChatTab({
                 </div>
 
                 {selectedSurvey && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap text-[10.5px]">
+                    <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
                       <MapPinIcon className="h-3 w-3 text-[#0071E3]" />
                       {selectedSurvey.domisili}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
+                    <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 font-semibold text-[#1D1D1F]">
                       <StarIcon className="h-3 w-3 text-[#0071E3]" />
                       {selectedSurvey.pengalaman_sewa}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-semibold text-[#0071E3]">
+                    <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-semibold text-[#0071E3]">
                       <TargetIcon className="h-3 w-3 text-[#0071E3]" />
                       {selectedSurvey.tujuan_penyewaan}
                     </span>
                     {selectedSurvey.tujuan_lainnya && (
-                      <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[#6E6E73] truncate max-w-xs">
+                      <span className="shrink-0 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[#6E6E73] truncate max-w-xs">
                         &ldquo;{selectedSurvey.tujuan_lainnya}&rdquo;
                       </span>
                     )}

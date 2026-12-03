@@ -247,9 +247,6 @@ export function AdminSurveyStatsView({
           <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
             Statistik &amp; Insight Survei Pengunjung
           </h1>
-          <p className="mt-1 text-[12.5px] text-[#86868B]">
-            Analisis profil, domisili, dan kebutuhan calon penyewa dari form survei pra-chat
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
@@ -259,7 +256,7 @@ export function AdminSurveyStatsView({
             value={selectedMonth}
             onChange={setSelectedMonth}
             icon={<CalendarIcon className="h-3.5 w-3.5" />}
-            className="[&>button]:bg-white"
+            className="admin-pill-white [&>button]:bg-white"
             options={monthOptions}
             placeholder="Filter Bulan"
           />
@@ -307,7 +304,7 @@ export function AdminSurveyStatsView({
                 }
                 className={`flex flex-col items-center rounded-2xl p-2 transition-all cursor-pointer ${
                   active
-                    ? "bg-[#E8F2FF] ring-1 ring-[#0071E3]/40"
+                    ? "monthly-bar-selected bg-[#E8F2FF] ring-1 ring-[#0071E3]/40"
                     : "hover:bg-[#F5F5F7]"
                 }`}
               >

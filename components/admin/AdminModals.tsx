@@ -1687,11 +1687,54 @@ export function RentalModal({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeSuggestField, setActiveSuggestField] = useState<
+    "nama" | "wa" | null
+  >(null);
+
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+  const dpInputRef = useRef<HTMLInputElement>(null);
+
+  // Auto-scroll modal body ke atas saat muncul alert error agar langsung terlihat
+  useEffect(() => {
+    if (!error) return;
+    if (modalBodyRef.current) {
+      modalBodyRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    errorBannerRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+  }, [error]);
+
+  // Filter saran pelanggan berdasarkan nama atau nomor WhatsApp yang sedang diketik
+  const customerSuggestions = useMemo(() => {
+    if (initialRental || !activeSuggestField || customers.length === 0) {
+      return [];
+    }
+    const rawQuery =
+      activeSuggestField === "nama" ? namaPelanggan.trim() : noWhatsapp.trim();
+    if (!rawQuery) return [];
+    const qLower = rawQuery.toLowerCase();
+    const qDigits = rawQuery.replace(/\D/g, "");
+
+    return customers
+      .filter((c) => {
+        const nameMatch = c.nama.toLowerCase().includes(qLower);
+        const waDigits = c.no_whatsapp.replace(/\D/g, "");
+        const waMatch =
+          c.no_whatsapp.toLowerCase().includes(qLower) ||
+          (qDigits.length > 0 && waDigits.includes(qDigits));
+        return nameMatch || waMatch;
+      })
+      .slice(0, 5);
+  }, [initialRental, activeSuggestField, customers, namaPelanggan, noWhatsapp]);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
     setSelectedCustomerId("");
+    setActiveSuggestField(null);
 
     const today = new Date();
     const tomorrow = new Date(today);
@@ -1846,6 +1889,37 @@ export function RentalModal({
   const numTotal = Number(totalBayar) || 0;
   const numDp = Number(dp) || 0;
   const sisaBayar = Math.max(0, numTotal - numDp);
+  const paymentStatus: "belum_bayar" | "dp" | "lunas" =
+    numTotal > 0 && numDp >= numTotal
+      ? "lunas"
+      : numDp > 0
+      ? "dp"
+      : "belum_bayar";
+
+  function handleSelectPaymentStatus(next: "belum_bayar" | "dp" | "lunas") {
+    if (next === "lunas") {
+      setDp(String(numTotal));
+    } else if (next === "belum_bayar") {
+      setDp("0");
+    } else {
+      if (numDp === 0 || numDp >= numTotal) {
+        const suggestedDp =
+          numTotal > 0 ? Math.max(1, Math.round(numTotal / 2)) : 0;
+        setDp(String(suggestedDp));
+      }
+      setTimeout(() => {
+        dpInputRef.current?.focus();
+        dpInputRef.current?.select();
+      }, 30);
+    }
+  }
+
+  function handlePickCustomerSuggestion(c: CustomerRecord) {
+    setSelectedCustomerId(c.id);
+    setNamaPelanggan(c.nama);
+    setNoWhatsapp(c.no_whatsapp);
+    setActiveSuggestField(null);
+  }
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1971,9 +2045,15 @@ export function RentalModal({
         </div>
 
         {/* SCROLLABLE BODY */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-8 py-5 space-y-6">
+        <div
+          ref={modalBodyRef}
+          className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-8 py-5 space-y-6"
+        >
           {error && (
-            <div className="flex items-center gap-2 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700">
+            <div
+              ref={errorBannerRef}
+              className="flex items-center gap-2 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] font-medium text-red-700 shadow-2xs"
+            >
               <AlertTriangleIcon className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -1985,59 +2065,144 @@ export function RentalModal({
               <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B]">
                 1. IDENTITAS CUSTOMER
               </p>
-              {!initialRental && customers.length > 0 && (
-                <AdminDropdown
-                  variant="compact"
-                  align="right"
-                  value={selectedCustomerId}
-                  placeholder="Pilih Pelanggan Terdaftar..."
-                  icon={<UserIcon className="h-3.5 w-3.5" />}
-                  onChange={(val) => {
-                    setSelectedCustomerId(val);
-                    const found = customers.find((c) => c.id === val);
-                    if (found) {
-                      setNamaPelanggan(found.nama);
-                      setNoWhatsapp(found.no_whatsapp);
-                    }
-                  }}
-                  options={customers.map((c) => ({
-                    value: c.id,
-                    label: c.nama,
-                    sublabel: c.no_whatsapp,
-                  }))}
-                />
+              {!initialRental && selectedCustomerId ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0071E3]">
+                  <UserIcon className="h-3 w-3" />
+                  <span>Pelanggan Terdaftar</span>
+                </span>
+              ) : (
+                !initialRental &&
+                customers.length > 0 && (
+                  <span className="text-[10.5px] text-[#86868B]">
+                    Ketik nama atau no. WA untuk saran otomatis
+                  </span>
+                )
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
+              <div className="relative">
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
                   Nama Lengkap <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
                   type="text"
                   required
+                  autoComplete="off"
                   disabled={Boolean(initialRental)}
                   value={namaPelanggan}
-                  onChange={(e) => setNamaPelanggan(e.target.value)}
+                  onFocus={() => setActiveSuggestField("nama")}
+                  onBlur={() =>
+                    setTimeout(() => {
+                      setActiveSuggestField((prev) =>
+                        prev === "nama" ? null : prev
+                      );
+                    }, 150)
+                  }
+                  onChange={(e) => {
+                    setNamaPelanggan(e.target.value);
+                    setSelectedCustomerId("");
+                    setActiveSuggestField("nama");
+                  }}
                   placeholder="Teuku Raihan Syahputra"
                   className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-2.5 text-[13px] font-medium text-[#1D1D1F] disabled:opacity-70 border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
                 />
+
+                {activeSuggestField === "nama" &&
+                  customerSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-white border border-[#D2D2D7]/80 shadow-lg overflow-hidden">
+                      <div className="px-3 py-1.5 text-[9.5px] font-bold uppercase tracking-wider text-[#86868B] border-b border-[#F5F5F7]">
+                        Saran Pelanggan Terdaftar
+                      </div>
+                      <div className="max-h-48 overflow-y-auto custom-scrollbar divide-y divide-[#F5F5F7]">
+                        {customerSuggestions.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handlePickCustomerSuggestion(c);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left hover:bg-[#E8F2FF]/60 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[12.5px] font-semibold text-[#1D1D1F] truncate">
+                                {c.nama}
+                              </p>
+                              <p className="text-[11px] text-[#6E6E73] truncate">
+                                {c.no_whatsapp}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                              Pilih
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
               </div>
 
-              <div>
+              <div className="relative">
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
                   Nomor WhatsApp <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
                   type="text"
                   required
+                  autoComplete="off"
                   disabled={Boolean(initialRental)}
                   value={noWhatsapp}
-                  onChange={(e) => setNoWhatsapp(e.target.value)}
+                  onFocus={() => setActiveSuggestField("wa")}
+                  onBlur={() =>
+                    setTimeout(() => {
+                      setActiveSuggestField((prev) =>
+                        prev === "wa" ? null : prev
+                      );
+                    }, 150)
+                  }
+                  onChange={(e) => {
+                    setNoWhatsapp(e.target.value);
+                    setSelectedCustomerId("");
+                    setActiveSuggestField("wa");
+                  }}
                   placeholder="+62 812-6901-9921"
                   className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-2.5 text-[13px] font-medium text-[#1D1D1F] disabled:opacity-70 border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
                 />
+
+                {activeSuggestField === "wa" &&
+                  customerSuggestions.length > 0 && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-white border border-[#D2D2D7]/80 shadow-lg overflow-hidden">
+                      <div className="px-3 py-1.5 text-[9.5px] font-bold uppercase tracking-wider text-[#86868B] border-b border-[#F5F5F7]">
+                        Saran Pelanggan Terdaftar
+                      </div>
+                      <div className="max-h-48 overflow-y-auto custom-scrollbar divide-y divide-[#F5F5F7]">
+                        {customerSuggestions.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              handlePickCustomerSuggestion(c);
+                            }}
+                            className="w-full px-3.5 py-2.5 text-left hover:bg-[#E8F2FF]/60 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-[12.5px] font-semibold text-[#1D1D1F] truncate">
+                                {c.no_whatsapp}
+                              </p>
+                              <p className="text-[11px] text-[#6E6E73] truncate">
+                                {c.nama}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                              Pilih
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
               </div>
 
               <div>
@@ -2215,11 +2380,28 @@ export function RentalModal({
 
           {/* 3. RINCIAN FINANSIAL & PEMBAYARAN */}
           <div>
-            <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B] mb-2.5">
-              3. DETAIL PEMBAYARAN
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B]">
+                3. DETAIL PEMBAYARAN
+              </p>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                  paymentStatus === "lunas"
+                    ? "bg-emerald-50 text-emerald-700"
+                    : paymentStatus === "dp"
+                    ? "bg-[#E8F2FF] text-[#0071E3]"
+                    : "bg-amber-50 text-amber-700"
+                }`}
+              >
+                {paymentStatus === "lunas"
+                  ? "✓ Lunas (Uang Masuk Penuh)"
+                  : paymentStatus === "dp"
+                  ? "DP Masuk"
+                  : "Belum Bayar"}
+              </span>
+            </div>
 
-            <div className="rounded-2xl bg-[#F5F5F7] p-4 space-y-3">
+            <div className="rounded-2xl bg-[#F5F5F7] p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-medium text-[#0071E3]">
                   Total Harga Sewa
@@ -2227,6 +2409,42 @@ export function RentalModal({
                 <span className="text-[16px] font-bold text-[#0071E3]">
                   {formatRupiah(numTotal)}
                 </span>
+              </div>
+
+              {/* Status Pembayaran Selector (Belum Bayar / DP / Lunas) */}
+              <div>
+                <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1.5">
+                  Status Pembayaran
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "belum_bayar", label: "Belum Bayar" },
+                      { id: "dp", label: "DP / Sebagian" },
+                      { id: "lunas", label: "✓ Lunas" },
+                    ] as const
+                  ).map((st) => {
+                    const active = paymentStatus === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleSelectPaymentStatus(st.id)}
+                        className={`rounded-xl py-2 px-3 text-[12px] font-semibold transition-all cursor-pointer border ${
+                          active
+                            ? st.id === "lunas"
+                              ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                              : st.id === "dp"
+                              ? "bg-[#0071E3] text-white border-[#0071E3] shadow-xs"
+                              : "bg-amber-500 text-white border-amber-500 shadow-xs"
+                            : "bg-white text-[#6E6E73] border-[#D2D2D7]/70 hover:border-[#0071E3]/50 hover:text-[#1D1D1F]"
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2246,9 +2464,10 @@ export function RentalModal({
 
                 <div>
                   <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
-                    DP / Uang Masuk (Rp)
+                    Uang Masuk / DP (Rp)
                   </label>
                   <input
+                    ref={dpInputRef}
                     type="number"
                     min={0}
                     max={numTotal}
@@ -2263,8 +2482,16 @@ export function RentalModal({
                   <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
                     Sisa Pembayaran
                   </label>
-                  <div className="w-full rounded-xl bg-[#EBEBEF] px-3 py-2 text-[13px] font-semibold text-[#6E6E73]">
-                    {formatRupiah(sisaBayar)}
+                  <div
+                    className={`w-full rounded-xl px-3 py-2 text-[13px] font-semibold ${
+                      sisaBayar === 0 && numTotal > 0
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-[#EBEBEF] text-[#6E6E73]"
+                    }`}
+                  >
+                    {sisaBayar === 0 && numTotal > 0
+                      ? "Lunas (Rp 0)"
+                      : formatRupiah(sisaBayar)}
                   </div>
                 </div>
               </div>
@@ -2308,6 +2535,23 @@ export function RentalModal({
                   </button>
                 ))}
               </div>
+
+              {initialRental && statusSewa === "selesai" && sisaBayar > 0 && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[12px] text-amber-800">
+                  <span>
+                    Masih ada sisa pembayaran{" "}
+                    <strong>{formatRupiah(sisaBayar)}</strong>. Tandai lunas
+                    jika uang sudah diterima penuh.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectPaymentStatus("lunas")}
+                    className="shrink-0 rounded-full bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1 text-[11px] font-bold text-white shadow-2xs transition-colors cursor-pointer"
+                  >
+                    ✓ Tandai Lunas
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>

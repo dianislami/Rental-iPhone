@@ -427,7 +427,7 @@ export function AdminMonthlyStatsSection({
             value={selectedBranchId}
             onChange={setSelectedBranchId}
             icon={<StoreIcon className="h-3.5 w-3.5" />}
-            className="[&>button]:bg-white"
+            className="admin-pill-white [&>button]:bg-white"
             options={[
               { value: "all", label: "Semua Cabang" },
               ...branches.map((b) => ({
@@ -456,7 +456,7 @@ export function AdminMonthlyStatsSection({
               value={activeMonth}
               onChange={setSelectedMonth}
               icon={<CalendarIcon className="h-3.5 w-3.5" />}
-              className="[&>button]:bg-white"
+              className="admin-pill-white [&>button]:bg-white"
               options={monthOptions}
               placeholder="Pilih Bulan"
             />
@@ -640,7 +640,7 @@ export function AdminMonthlyStatsSection({
                   )}\nTransaksi: ${m.txCount}`}
                   className={`group flex flex-col items-center rounded-2xl p-2 transition-all cursor-pointer ${
                     isSelected
-                      ? "bg-[#E8F2FF]/70 ring-1 ring-[#0071E3]/40"
+                      ? "monthly-bar-selected bg-[#E8F2FF]/70 ring-1 ring-[#0071E3]/40"
                       : "hover:bg-[#F5F5F7]"
                   }`}
                 >
