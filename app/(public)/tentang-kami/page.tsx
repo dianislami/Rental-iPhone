@@ -220,11 +220,11 @@ export default function TentangKamiPage() {
           <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 items-start">
             {/* Left Story */}
             <div className="lg:col-span-5 space-y-5">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#0071E3]">
+              <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
                 TENTANG KAMI
               </p>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F] leading-snug">
-                iRent Hadir untuk Berbagai Kebutuhan Media.
+              <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F] leading-snug">
+                iRent Hadir untuk Kebutuhan Media Kreatif.
               </h2>
               <p className="text-[13.5px] leading-relaxed text-[#6E6E73]">
                 {" "}<strong className="font-semibold text-[#1D1D1F]">iRent</strong>{" "}
@@ -286,10 +286,10 @@ export default function TentangKamiPage() {
       >
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#0071E3]">
+            <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
               JARINGAN GERAI TERINTEGRASI
             </p>
-            <h2 className="mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h2 className="mt-1.5 text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Temukan Kami di Seluruh Titik Utama Aceh.
             </h2>
           </div>
@@ -369,14 +369,14 @@ export default function TentangKamiPage() {
       <section id="faq" className="bg-white py-16 sm:py-24 scroll-mt-14">
         <div className="mx-auto max-w-3xl px-4 sm:px-6 lg:px-8">
           <div className="text-center space-y-2.5 mb-12">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#0071E3]">
+            <p className="text-[16px] font-bold uppercase tracking-widest text-[#0071E3]">
               PUSAT BANTUAN &amp; FAQ
             </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Pertanyaan yang Sering Diajukan
             </h2>
             <p className="text-[13.5px] text-[#6E6E73]">
-              Punya pertanyaan sebelum menyewa iPhone? Temukan informasi seputar pilihan unit, harga, persyaratan, dan proses penyewaan di sini.
+              Punya pertanyaan sebelum menyewa iPhone? Temukan informasi seputar persyaratan dan proses penyewaan di sini.
             </p>
           </div>
 

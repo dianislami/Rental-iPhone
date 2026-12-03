@@ -249,11 +249,11 @@ export default function HomePage() {
       {/* 2. MENGAPA MEMILIH IRENT */}
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center space-y-2.5 mb-12">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0071E3]">
+          <div className="max-w-6xl text-left space-y-2.5 mb-12">
+            <p className="text-[16px] font-semibold uppercase tracking-widest text-[#0071E3]">
               KEUNGGULAN KAMI
             </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Mengapa Memilih iRent?
             </h2>
             <p className="text-[14px] text-[#6E6E73] leading-relaxed">
@@ -297,16 +297,16 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0071E3] mb-1.5">
+              <p className="text-[16px] font-semibold uppercase tracking-widest text-[#0071E3] mb-1.5">
                 PRODUK UNGGULAN
               </p>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+              <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
                 Unit Paling Diminati
               </h2>
             </div>
             <Link
               href="/katalog"
-              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-colors"
+              className="inline-flex items-center gap-1.5 text-[13px] text-[#0071E3] hover:text-[#0077ED] transition-colors"
             >
               Lihat Semua Produk
               <span>→</span>
@@ -526,11 +526,11 @@ export default function HomePage() {
       {/* 4. CARA SEWA IPHONE DI IRENT */}
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center space-y-2 mb-12">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0071E3]">
+          <div className="max-w-6xl text-left space-y-2 mb-12">
+            <p className="text-[14px] font-semibold uppercase tracking-widest text-[#0071E3]">
               PROSES MUDAH &amp; PRAKTIS
             </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Cara Sewa iPhone di iRent
             </h2>
             <p className="text-[14px] text-[#6E6E73]">
@@ -577,10 +577,10 @@ export default function HomePage() {
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0071E3] mb-1.5">
+              <p className="text-[14px] font-semibold uppercase tracking-widest text-[#0071E3] mb-1.5">
                 LOKASI KAMi
               </p>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+              <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
                 Temukan Cabang iRent Terdekat
               </h2>
             </div>
@@ -654,11 +654,11 @@ export default function HomePage() {
       {/* 6. CERITA PELANGGAN */}
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="mx-auto max-w-2xl text-center space-y-2 mb-12">
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#0071E3]">
+          <div className="max-w-6xl text-left space-y-2 mb-12">
+            <p className="text-[16px] font-semibold uppercase tracking-widest text-[#0071E3]">
               ULASAN PELANGGAN
             </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Apa Kata Mereka tentang iRent?
             </h2>
             <p className="text-[14px] text-[#6E6E73]">

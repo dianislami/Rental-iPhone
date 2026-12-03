@@ -47,7 +47,7 @@ body {
   background: #ffffff;
   color: #1d1d1f;
   font-family: var(--font-sf);
-  letter-spacing: 0.03em;
+  letter-spacing: -0.022em;
   overflow-x: hidden;
 }
 
@@ -57,7 +57,7 @@ h3,
 h4,
 h5,
 h6 {
-  letter-spacing: 0.03em;
+  letter-spacing: 0em;
 }
 
 p,
@@ -72,7 +72,7 @@ label,
 th,
 td {
   font-family: var(--font-sf);
-  letter-spacing: 0.03em;
+  letter-spacing: 0em;
 }
 
 /* Custom Apple-style glass & card utilities */
