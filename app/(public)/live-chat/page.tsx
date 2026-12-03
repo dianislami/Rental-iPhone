@@ -26,6 +26,16 @@ import {
 import { getColorHex } from "@/lib/public-data";
 import { useContactPhone } from "@/lib/use-contact-phone";
 import {
+  AUTO_REPLY_SUGGESTIONS,
+  getAutoReply,
+  parseWaCtaMessage,
+} from "@/lib/chat-autoreply";
+import {
+  AutoReplyBubble,
+  BotTypingBubble,
+  WaCtaCard,
+} from "@/components/chat/ChatRichBlocks";
+import {
   formatChatDateDivider,
   formatChatDateKey,
   formatChatDateTime,
@@ -121,13 +131,6 @@ const TUJUAN_OPTIONS = [
   "Lainnya",
 ];
 
-const QUICK_MESSAGES = [
-  "Halo Admin, apakah unit iPhone masih tersedia hari ini?",
-  "Apa saja syarat sewa untuk mahasiswa (KTM)?",
-  "Saya ingin tanya paket hemat 3 hari untuk liburan.",
-  "Apakah bisa ambil di Banda Aceh dan kembalikan di cabang lain?",
-];
-
 const CATALOG_TAG_REGEX =
   /^\[KATALOG_PRODUK\]([\s\S]*?)\[\/KATALOG_PRODUK\]\n?([\s\S]*)$/;
 
@@ -147,18 +150,6 @@ function parseCatalogMessage(raw: string): {
     };
   } catch {
     return { catalog: null, text: raw };
-  }
-}
-
-function formatTime(iso: string) {
-  try {
-    const d = new Date(iso);
-    return d.toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return "";
   }
 }
 
@@ -221,6 +212,7 @@ function LiveChatContent() {
   const [sendingMessage, setSendingMessage] = useState(false);
   const [adminIsTyping, setAdminIsTyping] = useState(false);
   const [incomingNotif, setIncomingNotif] = useState<string | null>(null);
+  const [botPendingIds, setBotPendingIds] = useState<Set<string>>(new Set());
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const autoSentSignatureRef = useRef<string | null>(null);
   const seenAdminMsgIdsRef = useRef<Set<string>>(new Set());
@@ -388,6 +380,22 @@ function LiveChatContent() {
         const json = await res.json();
 
         if (res.ok && json.success && json.data) {
+          // Tampilkan animasi "asisten mengetik" sejenak sebelum jawaban otomatis muncul
+          if (!isAutoCatalog && getAutoReply(trimmed)) {
+            const newId: string = json.data.id;
+            setBotPendingIds((prev) => {
+              const next = new Set(prev);
+              next.add(newId);
+              return next;
+            });
+            setTimeout(() => {
+              setBotPendingIds((prev) => {
+                const next = new Set(prev);
+                next.delete(newId);
+                return next;
+              });
+            }, 1200);
+          }
           setMessages((prev) => {
             const exists = prev.some((m) => m.id === json.data.id);
             return exists ? prev : [...prev, json.data];
@@ -617,7 +625,13 @@ function LiveChatContent() {
     if (surveyCompleted) {
       scrollToBottom();
     }
-  }, [messages.length, adminIsTyping, surveyCompleted, scrollToBottom]);
+  }, [
+    messages.length,
+    adminIsTyping,
+    botPendingIds,
+    surveyCompleted,
+    scrollToBottom,
+  ]);
 
   // Handle logout if admin session conflicted with anonymous visitor
   function handleSwitchToAnonymous() {
@@ -1172,16 +1186,24 @@ function LiveChatContent() {
                     Admin iRent
                   </p>
                   <p>
-                    Halo! Sesi Live Chat Anda sudah aktif. Silakan tulis
-                    pertanyaan atau unit iPhone yang ingin Anda sewa, tim admin
-                    kami akan segera membalas pesan Anda di sini.
+                    Halo! Sesi Live Chat Anda sudah aktif. Pertanyaan umum
+                    seperti jaminan, skema sewa, atau pengembalian akan langsung
+                    dijawab otomatis. Untuk pertanyaan lainnya, tim admin kami
+                    akan segera membalas pesan Anda di sini.
                   </p>
                 </div>
               </div>
 
               {messages.map((msg, idx) => {
                 const isVisitor = msg.sender_type === "visitor";
-                const { catalog, text } = parseCatalogMessage(msg.message);
+                const { cta: waCta, text: afterCtaText } = parseWaCtaMessage(
+                  msg.message
+                );
+                const { catalog, text } = waCta
+                  ? { catalog: null, text: afterCtaText }
+                  : parseCatalogMessage(msg.message);
+                const autoReply = isVisitor ? getAutoReply(msg.message) : null;
+                const botPending = autoReply ? botPendingIds.has(msg.id) : false;
                 const msgDateKey = formatChatDateKey(msg.created_at);
                 const prevDateKey =
                   idx > 0
@@ -1290,6 +1312,13 @@ function LiveChatContent() {
                           </div>
                         )}
 
+                        {/* WhatsApp CTA Card sent by Admin */}
+                        {waCta && (
+                          <div className="mb-2.5">
+                            <WaCtaCard cta={waCta} variant="visitor" />
+                          </div>
+                        )}
+
                         {text && (
                           <p className="whitespace-pre-wrap break-words">
                             {text}
@@ -1304,6 +1333,21 @@ function LiveChatContent() {
                         )}
                       </div>
                     </div>
+
+                    {/* Automatic FAQ Reply (or brief typing animation) */}
+                    {autoReply &&
+                      (botPending ? (
+                        <BotTypingBubble />
+                      ) : (
+                        <AutoReplyBubble
+                          reply={autoReply}
+                          waHref={waLink(
+                            "Halo Admin iRent, saya ingin melanjutkan pemesanan sewa iPhone."
+                          )}
+                          variant="visitor"
+                          timeLabel={formatChatDateTime(msg.created_at)}
+                        />
+                      ))}
                   </React.Fragment>
                 );
               })}
@@ -1322,15 +1366,19 @@ function LiveChatContent() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Quick Question Chips */}
-            {messages.length === 0 && !unitParam && (
-              <div className="shrink-0 px-5 py-2 bg-[#F5F5F7]/70 border-t border-[#D2D2D7]/40 flex items-center gap-2 overflow-x-auto no-scrollbar">
-                {QUICK_MESSAGES.map((q) => (
+            {/* Quick FAQ Suggestion Chips (Always accessible while chat is open) */}
+            {conversation?.status !== "closed" && (
+              <div className="shrink-0 px-4 sm:px-5 py-2 bg-[#F5F5F7]/70 border-t border-[#D2D2D7]/40 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                <span className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
+                  Tanya Cepat:
+                </span>
+                {AUTO_REPLY_SUGGESTIONS.map((q) => (
                   <button
                     key={q}
                     type="button"
+                    disabled={sendingMessage}
                     onClick={() => sendMessageToServer(q)}
-                    className="shrink-0 rounded-full bg-white hover:bg-[#E8F2FF] border border-[#D2D2D7]/70 hover:border-[#0071E3]/40 px-3 py-1 text-[11px] font-medium text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
+                    className="shrink-0 rounded-full bg-white hover:bg-[#E8F2FF] disabled:opacity-50 border border-[#D2D2D7]/70 hover:border-[#0071E3]/40 px-3 py-1 text-[11px] font-medium text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
                   >
                     {q}
                   </button>

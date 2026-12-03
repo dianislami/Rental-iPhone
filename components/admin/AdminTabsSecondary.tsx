@@ -35,15 +35,29 @@ import {
   TrendingUpIcon,
   UserIcon,
   WalletIcon,
+  WhatsAppIcon,
 } from "@/components/ui/Icons";
 import { AdminSurveyStatsView } from "@/components/admin/AdminSurveyStatsView";
+import {
+  AutoReplyBubble,
+  WaCtaCard,
+} from "@/components/chat/ChatRichBlocks";
+import {
+  buildWaCtaMessage,
+  getAutoReply,
+  parseWaCtaMessage,
+} from "@/lib/chat-autoreply";
 import {
   formatChatDateDivider,
   formatChatDateKey,
   formatChatDateTime,
   playChatNotificationSound,
 } from "@/lib/chat-sound";
-import { broadcastContactPhoneUpdate } from "@/lib/use-contact-phone";
+import {
+  broadcastContactPhoneUpdate,
+  toWaNumber,
+  useContactPhone,
+} from "@/lib/use-contact-phone";
 import { formatRupiah, getColorHex } from "@/lib/public-data";
 import {
   AdminChatConversation,
@@ -961,6 +975,7 @@ export function AdminKeuanganTab({
 // TAB 6: LIVE CHAT & SURVEI PENGUNJUNG (Database Chat & Surveys)
 // ======================================================
 interface AdminLiveChatTabProps {
+  adminPhone?: string | null;
   onCreateRentalFromChat?: (conversationId: string) => void;
   onUnreadCountChange?: (count: number) => void;
 }
@@ -969,8 +984,14 @@ const CATALOG_TAG_REGEX =
   /^\[KATALOG_PRODUK\]([\s\S]*?)\[\/KATALOG_PRODUK\]\n?([\s\S]*)$/;
 
 export function AdminLiveChatTab({
+  adminPhone,
   onUnreadCountChange,
 }: AdminLiveChatTabProps) {
+  const { waNumber: fallbackWaNumber } = useContactPhone();
+  const activeWaPhone =
+    adminPhone && adminPhone.trim()
+      ? toWaNumber(adminPhone)
+      : fallbackWaNumber;
   const [showStatsPage, setShowStatsPage] = useState(false);
   const [conversations, setConversations] = useState<AdminChatConversation[]>(
     []
@@ -1275,6 +1296,84 @@ export function AdminLiveChatTab({
     }
   }
 
+  async function handleSendWaCta() {
+    if (!selectedConvId || sending) return;
+
+    emitAdminTyping(false);
+    setSending(true);
+
+    // Cari konteks produk terbaru dari chat pengunjung jika ada
+    let latestCatalog: Record<string, string> | null = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      const match = m.message.match(CATALOG_TAG_REGEX);
+      if (match) {
+        try {
+          latestCatalog = JSON.parse(match[1]);
+          break;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const prefillText = latestCatalog?.unit
+      ? `Halo Admin iRent, saya ingin melanjutkan pemesanan ${latestCatalog.unit}${
+          latestCatalog.durasi ? ` (Paket ${latestCatalog.durasi})` : ""
+        }${latestCatalog.cabang ? ` - ${latestCatalog.cabang}` : ""} dari Live Chat.`
+      : "Halo Admin iRent, saya ingin melanjutkan pemesanan sewa iPhone dari Live Chat.";
+
+    const customNote = replyText.trim();
+    const waPayloadMessage = buildWaCtaMessage(
+      {
+        phone: activeWaPhone,
+        text: prefillText,
+        label: "Lanjutkan Pemesanan via WhatsApp",
+      },
+      customNote || undefined
+    );
+
+    if (customNote) {
+      setReplyText("");
+    }
+
+    try {
+      const res = await fetch("/api/chat-messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversation_id: selectedConvId,
+          message: waPayloadMessage,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        setMessages((prev) =>
+          [...prev, json.data].sort(
+            (a, b) =>
+              new Date(a.created_at).getTime() -
+              new Date(b.created_at).getTime()
+          )
+        );
+        setIncomingNotif("Tombol WhatsApp berhasil dikirim ke pengunjung.");
+        setTimeout(() => {
+          setIncomingNotif((prev) =>
+            prev === "Tombol WhatsApp berhasil dikirim ke pengunjung."
+              ? null
+              : prev
+          );
+        }, 3000);
+        loadConversationsAndSurveys();
+      } else if (customNote) {
+        setReplyText(customNote);
+      }
+    } catch {
+      if (customNote) setReplyText(customNote);
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function handleToggleConversationStatus(conv: AdminChatConversation) {
     if (conv.status === "open") {
       setConfirmToggleConv(conv);
@@ -1546,9 +1645,12 @@ export function AdminLiveChatTab({
                 ) : (
                   messages.map((m, idx) => {
                     const isAdmin = m.sender_type === "admin";
-                    const match = m.message.match(CATALOG_TAG_REGEX);
+                    const { cta: waCta, text: afterCtaText } = parseWaCtaMessage(
+                      m.message
+                    );
+                    const match = waCta ? null : m.message.match(CATALOG_TAG_REGEX);
                     let catalog: Record<string, string> | null = null;
-                    let text = m.message;
+                    let text = waCta ? afterCtaText : m.message;
                     if (match) {
                       try {
                         catalog = JSON.parse(match[1]);
@@ -1557,6 +1659,8 @@ export function AdminLiveChatTab({
                         // fallback raw
                       }
                     }
+
+                    const autoReply = !isAdmin ? getAutoReply(m.message) : null;
 
                     const msgDateKey = formatChatDateKey(m.created_at);
                     const prevDateKey =
@@ -1588,6 +1692,11 @@ export function AdminLiveChatTab({
                                 : "rounded-bl-xs bg-[#F5F5F7] text-[#1D1D1F]"
                             }`}
                           >
+                            {waCta && (
+                              <div className="mb-2">
+                                <WaCtaCard cta={waCta} variant="admin" />
+                              </div>
+                            )}
                             {catalog && (
                               <div className="mb-2 rounded-xl bg-white p-3 text-[#1D1D1F] border border-[#D2D2D7]/60">
                                 <p className="inline-flex items-center gap-1.5 text-[9.5px] font-bold uppercase text-[#0071E3] mb-1">
@@ -1625,6 +1734,15 @@ export function AdminLiveChatTab({
                             {formatChatDateTime(m.created_at)}
                           </span>
                         </div>
+
+                        {/* Tampilkan pratinjau jawaban otomatis agar Admin tahu apa yang sudah dijawab asisten */}
+                        {autoReply && (
+                          <AutoReplyBubble
+                            reply={autoReply}
+                            variant="admin"
+                            timeLabel={formatChatDateTime(m.created_at)}
+                          />
+                        )}
                       </React.Fragment>
                     );
                   })
@@ -1644,22 +1762,32 @@ export function AdminLiveChatTab({
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Reply Input */}
+              {/* Reply Input + One-Click Send WhatsApp CTA Button */}
               <form
                 onSubmit={handleSendReply}
-                className="shrink-0 p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
+                className="shrink-0 p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2"
               >
+                <button
+                  type="button"
+                  onClick={handleSendWaCta}
+                  disabled={sending}
+                  title="Kirim kartu tombol WhatsApp langsung ke pengunjung agar bisa redirect ke WA Admin"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5A] disabled:opacity-40 px-3.5 py-2.5 text-[12px] font-semibold text-white shadow-2xs transition-colors cursor-pointer"
+                >
+                  <WhatsAppIcon className="h-4 w-4 shrink-0 fill-white" />
+                  <span className="hidden sm:inline">Kirim Tombol WA</span>
+                </button>
                 <input
                   type="text"
                   value={replyText}
                   onChange={(e) => handleAdminReplyChange(e.target.value)}
-                  placeholder="Ketik balasan Admin..."
-                  className="flex-1 rounded-full bg-white px-4 py-2.5 text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                  placeholder="Ketik balasan Admin (atau tekan Kirim Tombol WA)..."
+                  className="flex-1 min-w-0 rounded-full bg-white px-4 py-2.5 text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!replyText.trim() || sending}
-                  className="rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-40 px-5 py-2.5 text-[12.5px] font-semibold text-white cursor-pointer"
+                  className="shrink-0 rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-40 px-5 py-2.5 text-[12.5px] font-semibold text-white cursor-pointer"
                 >
                   Kirim
                 </button>

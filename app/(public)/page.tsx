@@ -256,9 +256,6 @@ export default function HomePage() {
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Mengapa Memilih iRent?
             </h2>
-            <p className="text-[14px] text-[#6E6E73] leading-relaxed">
-              Kami menyediakan berbagai pilihan iPhone dengan kondisi terawat, harga yang jelas, dan proses penyewaan yang mudah untuk berbagai kebutuhan.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -533,9 +530,6 @@ export default function HomePage() {
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Cara Sewa iPhone di iRent
             </h2>
-            <p className="text-[14px] text-[#6E6E73]">
-              Pilih iPhone yang kamu inginkan, tentukan jadwal penyewaan, konsultasi dengan admin, dan ikuti proses pemesanan hingga unit siap diambil.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -661,9 +655,6 @@ export default function HomePage() {
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
               Apa Kata Mereka tentang iRent?
             </h2>
-            <p className="text-[14px] text-[#6E6E73]">
-              Simak pengalaman pelanggan yang telah menggunakan layanan penyewaan iPhone di iRent.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-6 md:grid-cols-3">

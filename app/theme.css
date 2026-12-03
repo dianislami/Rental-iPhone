@@ -390,6 +390,21 @@ html.dark .bg-emerald-500 .bg-white {
   background-color: #ffffff !important;
 }
 
+/* Override khusus untuk kartu WhatsApp CTA & bubble jawaban otomatis di Dark Mode */
+html[data-theme="dark"] .wa-cta-card,
+html[data-theme="dark"] .bg-\[\#0071E3\] .wa-cta-card,
+html.dark .wa-cta-card,
+html.dark .bg-\[\#0071E3\] .wa-cta-card {
+  background-color: #141c28 !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+
+html[data-theme="dark"] .chat-bot-bubble,
+html.dark .chat-bot-bubble {
+  background-color: #141c28 !important;
+  border-color: rgba(59, 158, 255, 0.32) !important;
+}
+
 html[data-theme="dark"] .text-white,
 html.dark .text-white {
   color: #ffffff !important;

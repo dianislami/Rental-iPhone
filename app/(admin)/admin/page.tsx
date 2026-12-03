@@ -73,6 +73,7 @@ import {
   AdminLiveChatTab,
   AdminProfilTab,
 } from "@/components/admin/AdminTabsSecondary";
+import { AdminMonthlyStatsSection } from "@/components/admin/AdminMonthlyStatsSection";
 
 type AdminTabId =
   | "dashboard"
@@ -1233,6 +1234,13 @@ function AdminConsoleContent() {
                   </p>
                 </div>
               </div>
+
+              {/* ROW 2.5: STATISTIK & INSIGHT BULANAN */}
+              <AdminMonthlyStatsSection
+                branches={branches}
+                rentals={rentals}
+                expenses={expenses}
+              />
 
               {/* ROW 3: RINGKASAN PER CABANG */}
               <div className="space-y-4">
@@ -2660,6 +2668,7 @@ function AdminConsoleContent() {
              ================================================== */}
           {activeTab === "live-chat" && (
             <AdminLiveChatTab
+              adminPhone={admin.phone}
               onUnreadCountChange={setUnreadChatCount}
               onCreateRentalFromChat={(convId) => {
                 setEditingRental(null);

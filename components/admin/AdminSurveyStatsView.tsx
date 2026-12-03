@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { CustomerSurveyRecord } from "@/lib/admin-types";
+import { AdminDropdown } from "@/components/ui/AdminDropdown";
 import {
   BarChartIcon,
   BriefcaseIcon,
+  CalendarIcon,
   MapPinIcon,
   StarIcon,
   TargetIcon,
@@ -14,6 +16,50 @@ import {
 interface AdminSurveyStatsViewProps {
   surveys: CustomerSurveyRecord[];
   onBack: () => void;
+}
+
+const MONTH_NAMES_ID = [
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
+];
+
+const MONTH_SHORT_ID = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+];
+
+function formatSurveyMonth(monthKey: string, short = false): string {
+  if (!monthKey || !monthKey.includes("-")) return monthKey;
+  const [y, m] = monthKey.split("-");
+  const idx = (Number(m) || 1) - 1;
+  const label = short ? MONTH_SHORT_ID[idx] || m : MONTH_NAMES_ID[idx] || m;
+  return `${label} ${y}`;
+}
+
+function shiftSurveyMonth(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  const d = new Date(y || 2026, (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 interface StatBucket {
@@ -45,21 +91,82 @@ export function AdminSurveyStatsView({
   surveys,
   onBack,
 }: AdminSurveyStatsViewProps) {
+  const [currentMonthKey, setCurrentMonthKey] = useState<string>("");
+  const [selectedMonth, setSelectedMonth] = useState<string>("all");
+
+  useEffect(() => {
+    const now = new Date();
+    setCurrentMonthKey(
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+    );
+  }, []);
+
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>();
+    const base = currentMonthKey || "2026-12";
+    for (let i = 0; i < 6; i++) {
+      set.add(shiftSurveyMonth(base, -i));
+    }
+    surveys.forEach((s) => {
+      if (s.created_at && s.created_at.length >= 7) {
+        set.add(s.created_at.slice(0, 7));
+      }
+    });
+    return [
+      { value: "all", label: "Semua Bulan" },
+      ...Array.from(set)
+        .sort((a, b) => b.localeCompare(a))
+        .map((k) => ({
+          value: k,
+          label: formatSurveyMonth(k),
+          sublabel: k === currentMonthKey ? "Bulan Ini" : undefined,
+        })),
+    ];
+  }, [surveys, currentMonthKey]);
+
+  const filteredSurveys = useMemo(() => {
+    if (selectedMonth === "all") return surveys;
+    return surveys.filter((s) => (s.created_at || "").startsWith(selectedMonth));
+  }, [surveys, selectedMonth]);
+
+  // Monthly respondent count for last 6 months
+  const monthlyTrend = useMemo(() => {
+    const base = currentMonthKey || "2026-12";
+    const items = Array.from({ length: 6 }, (_, i) => {
+      const mKey = shiftSurveyMonth(base, i - 5);
+      const count = surveys.filter((s) =>
+        (s.created_at || "").startsWith(mKey)
+      ).length;
+      return { monthKey: mKey, count };
+    });
+    const maxCount = Math.max(1, ...items.map((x) => x.count));
+    return { items, maxCount };
+  }, [surveys, currentMonthKey]);
+
   const stats = useMemo(() => {
-    const usia = buildDistribution(surveys, (s) => s.rentang_usia);
-    const gender = buildDistribution(surveys, (s) => s.jenis_kelamin);
-    const pekerjaan = buildDistribution(surveys, (s) => s.pekerjaan);
-    const domisili = buildDistribution(surveys, (s) => s.domisili);
-    const pengalaman = buildDistribution(surveys, (s) => s.pengalaman_sewa);
-    const tujuan = buildDistribution(surveys, (s) => s.tujuan_penyewaan);
+    const usia = buildDistribution(filteredSurveys, (s) => s.rentang_usia);
+    const gender = buildDistribution(filteredSurveys, (s) => s.jenis_kelamin);
+    const pekerjaan = buildDistribution(filteredSurveys, (s) => s.pekerjaan);
+    const domisili = buildDistribution(filteredSurveys, (s) => s.domisili);
+    const pengalaman = buildDistribution(
+      filteredSurveys,
+      (s) => s.pengalaman_sewa
+    );
+    const tujuan = buildDistribution(
+      filteredSurveys,
+      (s) => s.tujuan_penyewaan
+    );
 
-    const firstTimeCount = surveys.filter((s) =>
-      (s.pengalaman_sewa || "").toLowerCase().includes("belum")
-    ).length;
+    const firstTimeCount = filteredSurveys.filter((s) => {
+      const val = (s.pengalaman_sewa || "").toLowerCase();
+      return val.includes("pertama") || val.includes("belum");
+    }).length;
     const firstTimePct =
-      surveys.length > 0 ? Math.round((firstTimeCount / surveys.length) * 100) : 0;
+      filteredSurveys.length > 0
+        ? Math.round((firstTimeCount / filteredSurveys.length) * 100)
+        : 0;
 
-    const notes = surveys
+    const notes = filteredSurveys
       .filter((s) => s.tujuan_lainnya && s.tujuan_lainnya.trim())
       .slice(0, 8);
 
@@ -78,7 +185,7 @@ export function AdminSurveyStatsView({
       topUsia: usia[0] || null,
       notes,
     };
-  }, [surveys]);
+  }, [filteredSurveys]);
 
   const charts: Array<{
     title: string;
@@ -145,19 +252,99 @@ export function AdminSurveyStatsView({
           </p>
         </div>
 
-        <span className="self-start sm:self-center inline-flex items-center gap-2 rounded-full bg-[#E8F2FF] px-4 py-2 text-[12px] font-bold text-[#0071E3]">
-          <BarChartIcon className="h-4 w-4" />
-          <span>{surveys.length} Total Responden</span>
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+          <AdminDropdown
+            variant="pill"
+            align="right"
+            value={selectedMonth}
+            onChange={setSelectedMonth}
+            icon={<CalendarIcon className="h-3.5 w-3.5" />}
+            className="[&>button]:bg-white"
+            options={monthOptions}
+            placeholder="Filter Bulan"
+          />
+          <span className="inline-flex h-10 items-center gap-2 rounded-full bg-[#E8F2FF] px-4 text-[12px] font-bold text-[#0071E3]">
+            <BarChartIcon className="h-4 w-4" />
+            <span>{filteredSurveys.length} Responden</span>
+          </span>
+        </div>
       </div>
 
-      {surveys.length === 0 ? (
+      {/* Tren Responden Survei Per Bulan (6 Bulan Terakhir) */}
+      <div className="apple-card rounded-3xl bg-white p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CalendarIcon className="h-4 w-4 text-[#0071E3]" />
+            <h2 className="text-[14px] font-bold text-[#1D1D1F]">
+              Responden Survei Per Bulan
+            </h2>
+          </div>
+          {selectedMonth !== "all" && (
+            <button
+              type="button"
+              onClick={() => setSelectedMonth("all")}
+              className="text-[11.5px] font-semibold text-[#0071E3] hover:underline cursor-pointer"
+            >
+              Tampilkan Semua Bulan
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-6 gap-2 sm:gap-3 items-end pt-1">
+          {monthlyTrend.items.map((item) => {
+            const active = selectedMonth === item.monthKey;
+            const barPct =
+              item.count > 0
+                ? Math.max(14, Math.round((item.count / monthlyTrend.maxCount) * 100))
+                : 0;
+            return (
+              <button
+                key={item.monthKey}
+                type="button"
+                onClick={() =>
+                  setSelectedMonth((prev) =>
+                    prev === item.monthKey ? "all" : item.monthKey
+                  )
+                }
+                className={`flex flex-col items-center rounded-2xl p-2 transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#E8F2FF] ring-1 ring-[#0071E3]/40"
+                    : "hover:bg-[#F5F5F7]"
+                }`}
+              >
+                <span className="text-[11px] font-bold text-[#0071E3]">
+                  {item.count}
+                </span>
+                <div className="mt-1.5 flex h-16 w-full items-end justify-center">
+                  <div
+                    className={`w-6 sm:w-8 rounded-t-lg transition-all duration-500 ${
+                      active ? "bg-[#0071E3]" : "bg-[#0071E3]/55"
+                    }`}
+                    style={{
+                      height: barPct > 0 ? `${barPct}%` : "4px",
+                      opacity: barPct > 0 ? 1 : 0.2,
+                    }}
+                  />
+                </div>
+                <span className="mt-1.5 text-[10.5px] font-semibold text-[#1D1D1F]">
+                  {formatSurveyMonth(item.monthKey, true).split(" ")[0]}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {filteredSurveys.length === 0 ? (
         <div className="apple-card rounded-3xl bg-white p-12 text-center space-y-2">
           <p className="text-[15px] font-bold text-[#1D1D1F]">
-            Belum Ada Data Survei Pengunjung
+            {selectedMonth === "all"
+              ? "Belum Ada Data Survei Pengunjung"
+              : `Belum Ada Data Survei pada ${formatSurveyMonth(selectedMonth)}`}
           </p>
           <p className="text-[12.5px] text-[#86868B]">
-            Statistik dan insight akan otomatis terbentuk setelah pengunjung mengisi survei sebelum memulai Live Chat.
+            {selectedMonth === "all"
+              ? "Statistik dan insight akan otomatis terbentuk setelah pengunjung mengisi survei sebelum memulai Live Chat."
+              : "Pilih bulan lain atau klik Tampilkan Semua Bulan untuk melihat keseluruhan data survei."}
           </p>
         </div>
       ) : (
@@ -172,7 +359,7 @@ export function AdminSurveyStatsView({
                 </span>
               </div>
               <p className="mt-3 text-3xl font-bold text-[#1D1D1F]">
-                {surveys.length}
+                {filteredSurveys.length}
               </p>
               <p className="mt-1 text-[11px] text-[#86868B]">
                 {stats.firstTimePct}% penyewa pertama kali
