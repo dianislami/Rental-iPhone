@@ -19,7 +19,6 @@ import {
 import {
   AlertTriangleIcon,
   BatteryIcon,
-  BuildingIcon,
   CalendarIcon,
   ChatBubbleIcon,
   CheckCircleIcon,
@@ -28,10 +27,8 @@ import {
   EditIcon,
   FilterIcon,
   KeyIcon,
-  LockIcon,
   MapPinIcon,
   PlusIcon,
-  RadioIcon,
   ReceiptIcon,
   RefreshCwIcon,
   SmartphoneIcon,
@@ -41,6 +38,7 @@ import {
   WalletIcon,
   WhatsAppIcon,
 } from "@/components/ui/Icons";
+import { useClientTodayKey } from "@/lib/use-client-clock";
 import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
@@ -193,7 +191,10 @@ function AdminConsoleContent() {
   }, []);
 
   useEffect(() => {
-    checkAdminSession();
+    const timer = setTimeout(() => {
+      void checkAdminSession();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [checkAdminSession]);
 
   // 2. Load All Admin Database Entities
@@ -276,9 +277,11 @@ function AdminConsoleContent() {
   }, [admin, selectedHubBranchId]);
 
   useEffect(() => {
-    if (admin) {
-      fetchAllAdminData();
-    }
+    if (!admin) return;
+    const timer = setTimeout(() => {
+      void fetchAllAdminData();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [admin, fetchAllAdminData]);
 
   // Global Unread Chat Watcher & Sound/Toast Notification across all Admin Tabs
@@ -643,16 +646,8 @@ function AdminConsoleContent() {
     });
   }, [rentals, txBranchFilter, txStatusFilter, txSearch, globalSearch]);
 
-  // 7-Day Visual Timeline Days for Transaksi Tab (Deferred to useEffect for Next.js 16 Cache Components)
-  const [clientTodayStr, setClientTodayStr] = useState<string>("");
-
-  useEffect(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    setClientTodayStr(`${y}-${m}-${d}`);
-  }, []);
+  // 7-Day Visual Timeline Days for Transaksi Tab (Safe for Next.js 16 Cache Components via useSyncExternalStore)
+  const clientTodayStr = useClientTodayKey();
 
   const timelineDays = useMemo(() => {
     if (!clientTodayStr) return [];

@@ -14,18 +14,13 @@ interface IphoneVisualProps {
 export function IphoneVisual({
   model = "iPhone 16 Pro",
   colorName = "Natural Titanium",
-  colorHex = "#9A968E",
   imageUrl = null,
   variant = "card",
   className = "",
 }: IphoneVisualProps) {
-  const [imgError, setImgError] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    setImgError(false);
-  }, [imageUrl]);
-
-  if (imageUrl && !imgError) {
+  if (imageUrl && failedImageUrl !== imageUrl) {
     return (
       <div
         className={`relative flex items-center justify-center overflow-hidden ${className}`}
@@ -34,7 +29,7 @@ export function IphoneVisual({
         <img
           src={imageUrl}
           alt={`${model} - ${colorName}`}
-          onError={() => setImgError(true)}
+          onError={() => setFailedImageUrl(imageUrl)}
           className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-105"
         />
       </div>

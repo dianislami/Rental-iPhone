@@ -1,6 +1,13 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
@@ -13,10 +20,13 @@ import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
+  sortUnitsByPopularAndPromo,
 } from "@/lib/public-data";
+import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
 function CatalogContent() {
   const searchParams = useSearchParams();
+  const searchParamsKey = searchParams.toString();
   const initialKota = searchParams.get("kota") || "Semua";
   const initialBranchId = searchParams.get("branch") || "";
   const initialModel = searchParams.get("model") || "Semua Model";
@@ -25,6 +35,7 @@ function CatalogContent() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
+  const [prevParamsKey, setPrevParamsKey] = useState<string>(searchParamsKey);
   const [selectedKota, setSelectedKota] = useState<string>(initialKota);
   const [selectedBranchId, setSelectedBranchId] =
     useState<string>(initialBranchId);
@@ -33,6 +44,17 @@ function CatalogContent() {
   const [sortBy, setSortBy] = useState<string>("popular");
   const [sortDropdownOpen, setSortDropdownOpen] = useState<boolean>(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Sinkronisasi filter jika query parameter URL berubah (tanpa setState di useEffect)
+  if (prevParamsKey !== searchParamsKey) {
+    setPrevParamsKey(searchParamsKey);
+    const kotaParam = searchParams.get("kota");
+    const branchParam = searchParams.get("branch");
+    const modelParam = searchParams.get("model");
+    if (kotaParam) setSelectedKota(kotaParam);
+    if (branchParam !== null) setSelectedBranchId(branchParam);
+    if (modelParam) setSelectedFilter(modelParam);
+  }
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -47,71 +69,70 @@ function CatalogContent() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  useEffect(() => {
-    const kotaParam = searchParams.get("kota");
-    const branchParam = searchParams.get("branch");
-    const modelParam = searchParams.get("model");
-    if (kotaParam) setSelectedKota(kotaParam);
-    if (branchParam !== null) setSelectedBranchId(branchParam);
-    if (modelParam) setSelectedFilter(modelParam);
-  }, [searchParams]);
-
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadCatalog() {
-      try {
-        const [iphonesRes, variantsRes, branchesRes] = await Promise.all([
-          fetch("/api/iphones", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/branches", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-        ]);
-
-        if (!isMounted) return;
-
-        const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
-          ? iphonesRes.data
-          : [];
-        const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
-          ? variantsRes.data
-          : [];
-        const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
-          ? branchesRes.data
-          : [];
-
-        const activeIphones = rawIphones.filter(
-          (u) => u.status !== "nonaktif"
-        );
-        const enrichedUnits = activeIphones.map((u) =>
-          enrichIphoneUnit(u, allVariants)
-        );
-        const enrichedBranches = rawBranches.map((b) =>
-          enrichBranchWithUnits(b, activeIphones)
-        );
-
-        setUnits(enrichedUnits);
-        setBranches(enrichedBranches);
-      } catch (err) {
-        console.error("Failed to fetch catalog from database:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
+  const loadCatalog = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
     }
+    try {
+      const [iphonesRes, variantsRes, branchesRes] = await Promise.all([
+        fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/branches", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+      ]);
 
-    loadCatalog();
-    return () => {
-      isMounted = false;
-    };
+      const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
+        ? iphonesRes.data
+        : [];
+      const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
+        ? variantsRes.data
+        : [];
+      const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
+        ? branchesRes.data
+        : [];
+
+      const activeIphones = rawIphones.filter((u) => u.status !== "nonaktif");
+      const enrichedUnits = activeIphones.map((u) =>
+        enrichIphoneUnit(u, allVariants)
+      );
+      const enrichedBranches = rawBranches.map((b) =>
+        enrichBranchWithUnits(b, activeIphones)
+      );
+
+      setUnits(enrichedUnits);
+      setBranches(enrichedBranches);
+    } catch (err) {
+      console.error("Failed to fetch catalog from database:", err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadCatalog(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadCatalog]);
+
+  // Supabase Realtime: pembaruan unit, varian harga/diskon, cabang, dan transaksi langsung tampil tanpa refresh
+  useCatalogRealtime(
+    () => {
+      void loadCatalog(true);
+    },
+    {
+      channelName: "public-katalog-realtime",
+      includeRentals: true,
+    }
+  );
+
   const sortOptions = [
-    { value: "popular", label: "Urutkan: Terpopuler" },
+    { value: "popular", label: "Urutkan: Terlaris & Promo" },
     { value: "price_asc", label: "Harga: Terendah" },
     { value: "price_desc", label: "Harga: Tertinggi" },
     { value: "battery", label: "Battery Health Tertinggi" },
@@ -123,87 +144,91 @@ function CatalogContent() {
   ];
 
   const filteredUnits = useMemo(() => {
-    return units
-      .filter((unit) => {
-        // Branch ID filter
-        if (selectedBranchId) {
-          if (unit.branch_id !== selectedBranchId) return false;
-        }
+    const filtered = units.filter((unit) => {
+      // Branch ID filter
+      if (selectedBranchId) {
+        if (unit.branch_id !== selectedBranchId) return false;
+      }
 
-        // Branch / Kota filter
-        if (selectedKota !== "Semua") {
-          const unitKota =
-            unit.branches?.kota ||
-            branches.find((b) => b.id === unit.branch_id)?.kota ||
-            "";
-          const unitCabang =
-            unit.branches?.nama_cabang ||
-            branches.find((b) => b.id === unit.branch_id)?.nama_cabang ||
-            "";
-          if (
-            unitKota.toLowerCase() !== selectedKota.toLowerCase() &&
-            unitCabang.toLowerCase() !== selectedKota.toLowerCase()
-          ) {
-            return false;
-          }
-        }
-
-        // Category filter
+      // Branch / Kota filter
+      if (selectedKota !== "Semua") {
+        const unitKota =
+          unit.branches?.kota ||
+          branches.find((b) => b.id === unit.branch_id)?.kota ||
+          "";
+        const unitCabang =
+          unit.branches?.nama_cabang ||
+          branches.find((b) => b.id === unit.branch_id)?.nama_cabang ||
+          "";
         if (
-          selectedFilter === "Tersedia Hari Ini" ||
-          selectedFilter === "Siap Hari Ini"
+          unitKota.toLowerCase() !== selectedKota.toLowerCase() &&
+          unitCabang.toLowerCase() !== selectedKota.toLowerCase()
         ) {
-          if (unit.status !== "aktif") return false;
-        } else if (selectedFilter === "Promo Diskon") {
-          const hasPromo =
-            Boolean(unit.has_active_promo) ||
-            (unit.discount_percent && unit.discount_percent > 0) ||
-            (unit.highlight_badge &&
-              (unit.highlight_badge.toLowerCase().includes("diskon") ||
-                unit.highlight_badge.toLowerCase().includes("promo")));
-          if (!hasPromo) return false;
-        } else if (selectedFilter !== "Semua Model") {
-          const baseSeries = selectedFilter
-            .replace(/\s*Series$/i, "")
-            .toLowerCase();
-          const unitTarget = `${unit.tipe} ${unit.nama_unit}`.toLowerCase();
-          if (!unitTarget.includes(baseSeries)) {
-            return false;
-          }
+          return false;
         }
+      }
 
-        // Search query
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const haystack = `${unit.nama_unit} ${unit.tipe} ${unit.storage} ${
-            unit.warna
-          } ${unit.deskripsi || ""} ${unit.branches?.nama_cabang || ""} ${
-            unit.branches?.kota || ""
-          }`.toLowerCase();
-          if (!haystack.includes(q)) return false;
+      // Category filter
+      if (
+        selectedFilter === "Tersedia Hari Ini" ||
+        selectedFilter === "Siap Hari Ini"
+      ) {
+        if (unit.status !== "aktif") return false;
+      } else if (selectedFilter === "Promo Diskon") {
+        const hasPromo =
+          Boolean(unit.has_active_promo) ||
+          (unit.discount_percent && unit.discount_percent > 0) ||
+          (unit.highlight_badge &&
+            (unit.highlight_badge.toLowerCase().includes("diskon") ||
+              unit.highlight_badge.toLowerCase().includes("promo")));
+        if (!hasPromo) return false;
+      } else if (selectedFilter !== "Semua Model") {
+        const baseSeries = selectedFilter
+          .replace(/\s*Series$/i, "")
+          .toLowerCase();
+        const unitTarget = `${unit.tipe} ${unit.nama_unit}`.toLowerCase();
+        if (!unitTarget.includes(baseSeries)) {
+          return false;
         }
+      }
 
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === "price_asc") {
-          return (
-            (a.price_per_day ?? Number.MAX_SAFE_INTEGER) -
-            (b.price_per_day ?? Number.MAX_SAFE_INTEGER)
-          );
-        }
-        if (sortBy === "price_desc") {
-          return (b.price_per_day || 0) - (a.price_per_day || 0);
-        }
-        if (sortBy === "battery") {
-          const bhA =
-            parseInt((a.battery_health || "").replace(/\D/g, ""), 10) || 0;
-          const bhB =
-            parseInt((b.battery_health || "").replace(/\D/g, ""), 10) || 0;
-          return bhB - bhA;
-        }
-        return (a.display_order || 0) - (b.display_order || 0);
-      });
+      // Search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const haystack = `${unit.nama_unit} ${unit.tipe} ${unit.storage} ${
+          unit.warna
+        } ${unit.deskripsi || ""} ${unit.branches?.nama_cabang || ""} ${
+          unit.branches?.kota || ""
+        }`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    if (sortBy === "popular") {
+      return sortUnitsByPopularAndPromo(filtered);
+    }
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "price_asc") {
+        return (
+          (a.price_per_day ?? Number.MAX_SAFE_INTEGER) -
+          (b.price_per_day ?? Number.MAX_SAFE_INTEGER)
+        );
+      }
+      if (sortBy === "price_desc") {
+        return (b.price_per_day || 0) - (a.price_per_day || 0);
+      }
+      if (sortBy === "battery") {
+        const bhA =
+          parseInt((a.battery_health || "").replace(/\D/g, ""), 10) || 0;
+        const bhB =
+          parseInt((b.battery_health || "").replace(/\D/g, ""), 10) || 0;
+        return bhB - bhA;
+      }
+      return (a.display_order || 0) - (b.display_order || 0);
+    });
   }, [
     units,
     branches,

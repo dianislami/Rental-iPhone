@@ -17,7 +17,6 @@ import {
   NotificationPopup,
 } from "@/components/ui/ConfirmModal";
 import {
-  AlertTriangleIcon,
   LockIcon,
   MapPinIcon,
   SmartphoneIcon,
@@ -171,7 +170,6 @@ function LiveChatContent() {
 
   // Session & Conversation States
   const [initializing, setInitializing] = useState(true);
-  const [visitorId, setVisitorId] = useState<string | null>(null);
   const [conversation, setConversation] = useState<ChatConversation | null>(
     null
   );
@@ -276,7 +274,7 @@ function LiveChatContent() {
     }
   }, []);
 
-  const initAnonymousChat = useCallback(async () => {
+  const runInitAnonymousChat = async () => {
     setInitializing(true);
     setErrorMsg(null);
     setNonAnonConflict(false);
@@ -301,8 +299,6 @@ function LiveChatContent() {
         setInitializing(false);
         return;
       }
-
-      setVisitorId(anonJson.data?.id || null);
 
       // 2. Create or fetch open conversation for this anonymous visitor
       const convRes = await fetch("/api/chat-conversations", {
@@ -349,74 +345,89 @@ function LiveChatContent() {
     } finally {
       setInitializing(false);
     }
-  }, [fetchMessages]);
+  };
+
+  const initChatRef = useRef(runInitAnonymousChat);
+  useEffect(() => {
+    initChatRef.current = runInitAnonymousChat;
+  });
 
   useEffect(() => {
-    initAnonymousChat();
-  }, [initAnonymousChat]);
+    const timer = setTimeout(() => {
+      void initChatRef.current();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const activeConversationId = conversation?.id ?? null;
 
   // Send message helper
-  const sendMessageToServer = useCallback(
-    async (textToSend: string, isAutoCatalog = false) => {
-      const trimmed = textToSend.trim();
-      if (!trimmed || !conversation?.id) return;
+  const sendMessageToServer = async (
+    textToSend: string,
+    isAutoCatalog = false
+  ) => {
+    const trimmed = textToSend.trim();
+    if (!trimmed || !activeConversationId) return;
 
-      if (!isAutoCatalog) {
-        setSendingMessage(true);
-        setErrorMsg(null);
-        setInputMessage("");
-      }
+    if (!isAutoCatalog) {
+      setSendingMessage(true);
+      setErrorMsg(null);
+      setInputMessage("");
+    }
 
-      try {
-        const res = await fetch("/api/chat-messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            conversation_id: conversation.id,
-            message: trimmed,
-          }),
-        });
+    try {
+      const res = await fetch("/api/chat-messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          conversation_id: activeConversationId,
+          message: trimmed,
+        }),
+      });
 
-        const json = await res.json();
+      const json = await res.json();
 
-        if (res.ok && json.success && json.data) {
-          // Tampilkan animasi "asisten mengetik" sejenak sebelum jawaban otomatis muncul
-          if (!isAutoCatalog && getAutoReply(trimmed)) {
-            const newId: string = json.data.id;
+      if (res.ok && json.success && json.data) {
+        // Tampilkan animasi "asisten mengetik" sejenak sebelum jawaban otomatis muncul
+        if (!isAutoCatalog && getAutoReply(trimmed)) {
+          const newId: string = json.data.id;
+          setBotPendingIds((prev) => {
+            const next = new Set(prev);
+            next.add(newId);
+            return next;
+          });
+          setTimeout(() => {
             setBotPendingIds((prev) => {
               const next = new Set(prev);
-              next.add(newId);
+              next.delete(newId);
               return next;
             });
-            setTimeout(() => {
-              setBotPendingIds((prev) => {
-                const next = new Set(prev);
-                next.delete(newId);
-                return next;
-              });
-            }, 1200);
-          }
-          setMessages((prev) => {
-            const exists = prev.some((m) => m.id === json.data.id);
-            return exists ? prev : [...prev, json.data];
-          });
-        } else if (!isAutoCatalog) {
-          setErrorMsg(json.message || "Gagal mengirim pesan.");
-          setInputMessage(trimmed);
+          }, 1200);
         }
-      } catch {
-        if (!isAutoCatalog) {
-          setErrorMsg("Gagal mengirim pesan. Periksa koneksi Anda.");
-          setInputMessage(trimmed);
-        }
-      } finally {
-        if (!isAutoCatalog) {
-          setSendingMessage(false);
-        }
+        setMessages((prev) => {
+          const exists = prev.some((m) => m.id === json.data.id);
+          return exists ? prev : [...prev, json.data];
+        });
+      } else if (!isAutoCatalog) {
+        setErrorMsg(json.message || "Gagal mengirim pesan.");
+        setInputMessage(trimmed);
       }
-    },
-    [conversation?.id]
-  );
+    } catch {
+      if (!isAutoCatalog) {
+        setErrorMsg("Gagal mengirim pesan. Periksa koneksi Anda.");
+        setInputMessage(trimmed);
+      }
+    } finally {
+      if (!isAutoCatalog) {
+        setSendingMessage(false);
+      }
+    }
+  };
+
+  const sendMessageRef = useRef(sendMessageToServer);
+  useEffect(() => {
+    sendMessageRef.current = sendMessageToServer;
+  });
 
   // Automatic Shopee-style Product Catalog Message when entering from a Product Page
   useEffect(() => {
@@ -493,7 +504,10 @@ function LiveChatContent() {
       jadwalParam ? ` pada jadwal ${jadwalParam}` : ""
     }. Apakah unit ini tersedia?`;
 
-    sendMessageToServer(autoMessage, true);
+    const timer = setTimeout(() => {
+      void sendMessageRef.current(autoMessage, true);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [
     surveyCompleted,
     conversation?.id,
@@ -511,7 +525,6 @@ function LiveChatContent() {
     cabangParam,
     jadwalParam,
     imageParam,
-    sendMessageToServer,
   ]);
 
   // Broadcast visitor typing state via Supabase Realtime
@@ -642,7 +655,7 @@ function LiveChatContent() {
     setSwitchingAnon(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
-      await initAnonymousChat();
+      await runInitAnonymousChat();
     } catch {
       setErrorMsg("Gagal beralih ke sesi pengunjung anonim.");
     } finally {

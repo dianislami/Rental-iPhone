@@ -42,12 +42,47 @@ export async function GET() {
       );
     }
 
+    // Ambil jumlah pemesanan (transaksi non-dibatalkan) per unit untuk urutan laris/populer
+    const rentalCountMap = new Map<string, number>();
+    try {
+      const rpcRes = await supabase.rpc("get_iphone_rental_counts");
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        rpcRes.data.forEach((row: Record<string, unknown>) => {
+          const id = typeof row.iphone_id === "string" ? row.iphone_id : "";
+          const count = Number(row.rental_count) || 0;
+          if (id) rentalCountMap.set(id, count);
+        });
+      } else {
+        const { data: rentalRows, error: rentalErr } = await supabase
+          .from("rentals")
+          .select("iphone_id")
+          .neq("status_sewa", "dibatalkan");
+        if (!rentalErr && Array.isArray(rentalRows)) {
+          rentalRows.forEach((row) => {
+            if (row.iphone_id) {
+              rentalCountMap.set(
+                row.iphone_id,
+                (rentalCountMap.get(row.iphone_id) || 0) + 1
+              );
+            }
+          });
+        }
+      }
+    } catch {
+      // Fallback aman bila RLS membatasi akses tabel rentals untuk publik
+    }
+
+    const enrichedData = data.map((unit) => ({
+      ...unit,
+      rental_count: rentalCountMap.get(unit.id) || 0,
+    }));
+
     return NextResponse.json(
       {
         success: true,
         message: "Data iPhone berhasil diambil.",
-        total: data.length,
-        data,
+        total: enrichedData.length,
+        data: enrichedData,
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );

@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { CustomerSurveyRecord } from "@/lib/admin-types";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
+import { useClientMonthKey } from "@/lib/use-client-clock";
 import {
   BarChartIcon,
   BriefcaseIcon,
+  SparklesIcon,
   CalendarIcon,
   MapPinIcon,
   StarIcon,
@@ -91,15 +93,8 @@ export function AdminSurveyStatsView({
   surveys,
   onBack,
 }: AdminSurveyStatsViewProps) {
-  const [currentMonthKey, setCurrentMonthKey] = useState<string>("");
+  const currentMonthKey = useClientMonthKey();
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
-
-  useEffect(() => {
-    const now = new Date();
-    setCurrentMonthKey(
-      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
-    );
-  }, []);
 
   const monthOptions = useMemo(() => {
     const set = new Set<string>();
@@ -417,9 +412,12 @@ export function AdminSurveyStatsView({
 
           {/* Executive Insight Banner */}
           <div className="rounded-3xl apple-deep-blue-banner p-6 text-white shadow-md space-y-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-sky-300">
-              RINGKASAN INSIGHT OTOMATIS
-            </p>
+            <div className="inline-flex items-center gap-2.5 rounded-full bg-white/10 px-3 py-1 text-[14px] font-bold uppercase tracking-widest text-sky-300">
+              <SparklesIcon className="h-3.5 w-3.5" />
+              <p className="text-[18px] font-bold uppercase tracking-widest text-sky-300">
+                RINGKASAN INSIGHT OTOMATIS
+              </p>
+            </div>
             <p className="text-[14px] leading-relaxed text-white/90">
               Mayoritas calon penyewa berasal dari{" "}
               <strong className="text-white">
@@ -439,9 +437,7 @@ export function AdminSurveyStatsView({
               </strong>
               , dengan{" "}
               <strong className="text-white">{stats.firstTimePct}%</strong> di
-              antaranya merupakan penyewa pertama kali yang sangat potensial
-              dikonversi melalui promo paket harian &amp; panduan cepat di Live
-              Chat.
+              antaranya merupakan penyewa pertama kali.
             </p>
           </div>
 

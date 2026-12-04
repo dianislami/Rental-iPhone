@@ -11,11 +11,7 @@ import {
 import {
   BarChartIcon,
   BatteryIcon,
-  BriefcaseIcon,
-  BuildingIcon,
   CalendarIcon,
-  CameraIcon,
-  ClipboardListIcon,
   DownloadIcon,
   EditIcon,
   EyeIcon,
@@ -58,7 +54,7 @@ import {
   toWaNumber,
   useContactPhone,
 } from "@/lib/use-contact-phone";
-import { formatRupiah, getColorHex } from "@/lib/public-data";
+import { formatRupiah } from "@/lib/public-data";
 import {
   AdminChatConversation,
   AdminChatMessage,
@@ -254,15 +250,13 @@ export function AdminKatalogTab({
               <div>
                 {/* Top Badge & Battery */}
                 <div className="flex items-center justify-between gap-2 mb-2">
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      unit.highlight_badge
-                        ? "bg-[#0071E3] text-white"
-                        : "bg-[#F5F5F7] text-[#6E6E73]"
-                    }`}
-                  >
-                    {unit.highlight_badge}
-                  </span>
+                  {unit.highlight_badge ? (
+                    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[#0071E3] text-white">
+                      {unit.highlight_badge}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#1D1D1F]">
                     <BatteryIcon className="h-3.5 w-3.5 text-[#0071E3]" />
                     <span>{unit.battery_health}</span>
@@ -631,9 +625,6 @@ export function AdminKeuanganTab({
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-[#0071E3]">
               +{formatRupiah(totalIncome)}
             </p>
-            <p className="mt-1 text-[11px] text-[#86868B]">
-              Akumulasi pembayaran sewa tercatat otomatis
-            </p>
           </div>
 
           <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
@@ -661,9 +652,6 @@ export function AdminKeuanganTab({
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-red-600">
               -{formatRupiah(totalExpense)}
             </p>
-            <p className="mt-1 text-[11px] text-[#86868B]">
-              Biaya operasional, perawatan &amp; kelengkapan unit
-            </p>
           </div>
 
           <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
@@ -690,9 +678,6 @@ export function AdminKeuanganTab({
 
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-white">
               {formatRupiah(netCashflow)}
-            </p>
-            <p className="mt-1 text-[11px] text-white/75">
-              Kas riil setelah dikurangi biaya operasional cabang
             </p>
           </div>
 
@@ -1149,13 +1134,15 @@ export function AdminLiveChatTab({
   );
 
   useEffect(() => {
-    loadConversationsAndSurveys();
+    const timer = setTimeout(() => {
+      void loadConversationsAndSurveys();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadConversationsAndSurveys]);
 
   // Reset initial sync marker when switching conversation so switching doesn't replay chime
   useEffect(() => {
     initialMsgSyncedRef.current = false;
-    setVisitorIsTyping(false);
   }, [selectedConvId]);
 
   // Broadcast admin typing state to visitor
@@ -1185,7 +1172,9 @@ export function AdminLiveChatTab({
 
   useEffect(() => {
     if (!selectedConvId) return;
-    loadConversationMessages(selectedConvId);
+    const initTimer = setTimeout(() => {
+      void loadConversationMessages(selectedConvId);
+    }, 0);
 
     const supabase = createClient();
     const channel = supabase
@@ -1233,6 +1222,7 @@ export function AdminLiveChatTab({
     }, 4500);
 
     return () => {
+      clearTimeout(initTimer);
       clearInterval(interval);
       if (adminTypingTimeoutRef.current) {
         clearTimeout(adminTypingTimeoutRef.current);
@@ -1457,6 +1447,7 @@ export function AdminLiveChatTab({
                 type="button"
                 onClick={() => {
                   setSelectedConvId(c.id);
+                  setVisitorIsTyping(false);
                   setMobileInboxOpen(false);
                 }}
                 className={`w-full text-left rounded-2xl p-3.5 transition-all border cursor-pointer ${
@@ -1908,7 +1899,6 @@ interface AdminProfilTabProps {
 
 export function AdminProfilTab({
   admin,
-  branchesCount,
   onProfileUpdated,
   onLogout,
 }: AdminProfilTabProps) {

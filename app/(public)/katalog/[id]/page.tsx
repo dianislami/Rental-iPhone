@@ -1,12 +1,20 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { BackButton } from "@/components/public/BackButton";
 import { GoogleMapsIcon, WhatsAppIcon } from "@/components/ui/Icons";
 import { useContactPhone } from "@/lib/use-contact-phone";
+import { useClientTodayKey } from "@/lib/use-client-clock";
+import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 import {
   Branch,
   IphoneUnit,
@@ -107,30 +115,22 @@ function DetailUnitContent() {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState<number>(0);
   const [showMobileDesc, setShowMobileDesc] = useState<boolean>(false);
 
-  // Monthly Calendar States (initialized in useEffect on client)
-  const [todayKey, setTodayKey] = useState<string>("");
-  const [selectedDateKey, setSelectedDateKey] = useState<string>("");
-  const [viewYear, setViewYear] = useState<number>(2026);
-  const [viewMonth, setViewMonth] = useState<number>(10); // 0-indexed (0 = Jan)
-  const [minYear, setMinYear] = useState<number>(2026);
-  const [minMonth, setMinMonth] = useState<number>(0);
+  // Monthly Calendar States (todayKey dari useSyncExternalStore — aman untuk Next.js 16 & React 19)
+  const todayKey = useClientTodayKey();
+  const minYear = todayKey ? Number(todayKey.slice(0, 4)) : 2026;
+  const minMonth = todayKey ? Number(todayKey.slice(5, 7)) - 1 : 0;
 
-  useEffect(() => {
-    const now = new Date();
-    const key = toDateKey(now);
-    setTodayKey(key);
-    setSelectedDateKey(key);
-    setViewYear(now.getFullYear());
-    setViewMonth(now.getMonth());
-    setMinYear(now.getFullYear());
-    setMinMonth(now.getMonth());
-  }, []);
+  const [userSelectedDateKey, setUserSelectedDateKey] = useState<string>("");
+  const [userViewYm, setUserViewYm] = useState<{
+    year: number;
+    month: number;
+  } | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadDetail() {
-      setLoading(true);
+  const loadDetail = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+      }
       try {
         const [
           detailRes,
@@ -160,8 +160,6 @@ function DetailUnitContent() {
             : Promise.resolve(null),
         ]);
 
-        if (!isMounted) return;
-
         const loadedSlots = Array.isArray(availabilityRes?.data)
           ? availabilityRes.data
           : [];
@@ -190,14 +188,16 @@ function DetailUnitContent() {
           const enriched = enrichIphoneUnit(targetRawUnit, allVariants);
           setUnit(enriched);
 
-          // Select primary variant (e.g. 1 Hari / 24 Jam or first active variant)
-          const vars = enriched.variants || [];
-          const preferredIdx = vars.findIndex(
-            (v) =>
-              v.nama_varian.toLowerCase().includes("1 hari") ||
-              v.nama_varian.toLowerCase().includes("24 jam")
-          );
-          setSelectedVariantIdx(preferredIdx >= 0 ? preferredIdx : 0);
+          if (!silent) {
+            // Select primary variant (e.g. 1 Hari / 24 Jam or first active variant)
+            const vars = enriched.variants || [];
+            const preferredIdx = vars.findIndex(
+              (v) =>
+                v.nama_varian.toLowerCase().includes("1 hari") ||
+                v.nama_varian.toLowerCase().includes("24 jam")
+            );
+            setSelectedVariantIdx(preferredIdx >= 0 ? preferredIdx : 0);
+          }
 
           // Match branch from database
           const matchedBranch =
@@ -216,18 +216,34 @@ function DetailUnitContent() {
       } catch (err) {
         console.error("Failed to fetch unit detail from database:", err);
       } finally {
-        if (isMounted) setLoading(false);
+        setLoading(false);
       }
-    }
+    },
+    [unitId]
+  );
 
-    loadDetail();
-    return () => {
-      isMounted = false;
-    };
-  }, [unitId]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadDetail(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadDetail]);
+
+  // Supabase Realtime: sinkronkan detail unit, harga/diskon, status, dan jadwal ketersediaan tanpa refresh
+  useCatalogRealtime(
+    () => {
+      void loadDetail(true);
+    },
+    {
+      channelName: `public-unit-detail-${unitId || "default"}`,
+      unitId: unitId || undefined,
+      includeRentals: true,
+      enabled: Boolean(unitId),
+    }
+  );
 
   // Helper to check if a dateKey falls within any active/reserved rental period
-  const isDateBooked = React.useCallback(
+  const isDateBooked = useCallback(
     (dateKey: string) => {
       if (!dateKey) return false;
       return bookedSlots.some(
@@ -241,23 +257,37 @@ function DetailUnitContent() {
     [bookedSlots]
   );
 
-  // If the initially selected date is already booked, advance to the nearest available date
-  useEffect(() => {
-    if (!todayKey || bookedSlots.length === 0) return;
-    if (selectedDateKey && !isDateBooked(selectedDateKey)) return;
-
+  // Hitung tanggal tersedia terdekat jika pengguna belum memilih atau tanggal terpilih sedang terbooking
+  const nearestAvailableDateKey = useMemo(() => {
+    if (!todayKey) return "";
+    if (!isDateBooked(todayKey)) return todayKey;
     const cursor = parseDateKey(todayKey);
-    for (let i = 0; i < 60; i++) {
-      const candidate = toDateKey(cursor);
-      if (!isDateBooked(candidate)) {
-        setSelectedDateKey(candidate);
-        setViewYear(cursor.getFullYear());
-        setViewMonth(cursor.getMonth());
-        return;
-      }
+    for (let i = 1; i < 60; i++) {
       cursor.setDate(cursor.getDate() + 1);
+      const candidate = toDateKey(cursor);
+      if (!isDateBooked(candidate)) return candidate;
     }
-  }, [todayKey, bookedSlots, selectedDateKey, isDateBooked]);
+    return todayKey;
+  }, [todayKey, isDateBooked]);
+
+  const selectedDateKey =
+    userSelectedDateKey && !isDateBooked(userSelectedDateKey)
+      ? userSelectedDateKey
+      : nearestAvailableDateKey;
+
+  const defaultViewDate = selectedDateKey || todayKey;
+  const viewYear = userViewYm
+    ? userViewYm.year
+    : defaultViewDate
+    ? Number(defaultViewDate.slice(0, 4))
+    : minYear;
+  const viewMonth = userViewYm
+    ? userViewYm.month
+    : defaultViewDate
+    ? Number(defaultViewDate.slice(5, 7)) - 1
+    : minMonth;
+
+  const setSelectedDateKey = setUserSelectedDateKey;
 
   // Build full monthly calendar cells for (viewYear, viewMonth)
   const monthlyCells = useMemo(() => {
@@ -315,19 +345,17 @@ function DetailUnitContent() {
   function handlePrevMonth() {
     if (!canGoPrevMonth) return;
     if (viewMonth === 0) {
-      setViewYear((y) => y - 1);
-      setViewMonth(11);
+      setUserViewYm({ year: viewYear - 1, month: 11 });
     } else {
-      setViewMonth((m) => m - 1);
+      setUserViewYm({ year: viewYear, month: viewMonth - 1 });
     }
   }
 
   function handleNextMonth() {
     if (viewMonth === 11) {
-      setViewYear((y) => y + 1);
-      setViewMonth(0);
+      setUserViewYm({ year: viewYear + 1, month: 0 });
     } else {
-      setViewMonth((m) => m + 1);
+      setUserViewYm({ year: viewYear, month: viewMonth + 1 });
     }
   }
 
@@ -338,8 +366,7 @@ function DetailUnitContent() {
     const key = toDateKey(base);
     if (isDateBooked(key)) return;
     setSelectedDateKey(key);
-    setViewYear(base.getFullYear());
-    setViewMonth(base.getMonth());
+    setUserViewYm({ year: base.getFullYear(), month: base.getMonth() });
   }
 
   if (loading) {
@@ -789,17 +816,21 @@ function DetailUnitContent() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {variants.map((v, idx) => {
             const isSelected = idx === selectedVariantIdx;
-            const promoActive = isPromoValid(v);
-            const price = getEffectivePrice(v);
+            const promoActive = isPromoValid(v, todayKey || undefined);
+            const price = getEffectivePrice(v, todayKey || undefined);
             const discountPct =
               promoActive && Number(v.harga) > price
                 ? Math.round(
                     ((Number(v.harga) - price) / Number(v.harga)) * 100
                   )
                 : 0;
-            const resolvedBadge =
-              v.badge?.trim() ||
-              (discountPct > 0 ? `Diskon ${discountPct}%` : "");
+            const hasExpiredOrUpcomingPromo =
+              Boolean(v.harga_promo && Number(v.harga_promo) > 0) &&
+              !promoActive;
+            const resolvedBadge = hasExpiredOrUpcomingPromo
+              ? ""
+              : v.badge?.trim() ||
+                (discountPct > 0 ? `Diskon ${discountPct}%` : "");
 
             return (
               <button
@@ -825,7 +856,9 @@ function DetailUnitContent() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-medium text-[#86868B]">
-                      {v.promo_description || "Harga Sewa"}
+                      {hasExpiredOrUpcomingPromo
+                        ? "Harga Sewa"
+                        : v.promo_description || "Harga Sewa"}
                     </p>
                     <p className="text-[16px] font-bold text-[#1D1D1F] mt-0.5">
                       {v.nama_varian}

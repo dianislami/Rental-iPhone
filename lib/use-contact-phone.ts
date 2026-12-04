@@ -64,28 +64,32 @@ export function useContactPhone() {
   }, []);
 
   useEffect(() => {
-    try {
-      const cached = localStorage.getItem(STORAGE_KEY);
-      if (cached && cached.trim()) {
-        setDisplayPhone(cached.trim());
+    const timer = setTimeout(() => {
+      try {
+        const cached = localStorage.getItem(STORAGE_KEY);
+        if (cached && cached.trim()) {
+          setDisplayPhone(cached.trim());
+        }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
-    }
-
-    loadContact();
+      void loadContact();
+    }, 0);
 
     function handleUpdate(e: Event) {
       const custom = e as CustomEvent<{ phone?: string }>;
       if (custom.detail?.phone) {
         setDisplayPhone(custom.detail.phone);
       } else {
-        loadContact();
+        void loadContact();
       }
     }
 
     window.addEventListener(CONTACT_EVENT, handleUpdate);
-    return () => window.removeEventListener(CONTACT_EVENT, handleUpdate);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(CONTACT_EVENT, handleUpdate);
+    };
   }, [loadContact]);
 
   const waNumber = toWaNumber(displayPhone);

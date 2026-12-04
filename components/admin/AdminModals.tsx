@@ -18,7 +18,6 @@ import {
   PackageIcon,
   PlusIcon,
   ReceiptIcon,
-  ShieldCheckIcon,
   SmartphoneIcon,
   StoreIcon,
   TrashIcon,
@@ -26,7 +25,13 @@ import {
   WifiIcon,
   WrenchIcon,
 } from "@/components/ui/Icons";
-import { formatRupiah, getColorHex } from "@/lib/public-data";
+import {
+  formatRupiah,
+  getColorHex,
+  getEffectivePrice,
+  getPromoStatus,
+  isPromoValid,
+} from "@/lib/public-data";
 import {
   Branch,
   CustomerRecord,
@@ -46,28 +51,28 @@ interface BranchModalProps {
   onSaved: () => void;
 }
 
-export function BranchModal({
-  open,
+export function BranchModal(props: BranchModalProps) {
+  if (!props.open) return null;
+  return (
+    <BranchModalInner
+      key={props.initialBranch?.id || "new-branch"}
+      {...props}
+    />
+  );
+}
+
+function BranchModalInner({
   initialBranch,
   onClose,
   onSaved,
 }: BranchModalProps) {
-  const [namaCabang, setNamaCabang] = useState("");
-  const [kota, setKota] = useState("");
-  const [alamat, setAlamat] = useState("");
+  const [namaCabang, setNamaCabang] = useState(
+    () => initialBranch?.nama_cabang || ""
+  );
+  const [kota, setKota] = useState(() => initialBranch?.kota || "");
+  const [alamat, setAlamat] = useState(() => initialBranch?.alamat || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (open) {
-      setNamaCabang(initialBranch?.nama_cabang || "");
-      setKota(initialBranch?.kota || "");
-      setAlamat(initialBranch?.alamat || "");
-      setError(null);
-    }
-  }, [open, initialBranch]);
-
-  if (!open) return null;
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -325,8 +330,17 @@ export const IPHONE_MODEL_SPECS: IphoneModelSpec[] = [
   },
 ];
 
-export function IphoneUnitModal({
-  open,
+export function IphoneUnitModal(props: IphoneUnitModalProps) {
+  if (!props.open) return null;
+  return (
+    <IphoneUnitModalInner
+      key={`${props.initialUnit?.id || "new-unit"}-${props.defaultBranchId || ""}`}
+      {...props}
+    />
+  );
+}
+
+function IphoneUnitModalInner({
   initialUnit,
   branches,
   defaultBranchId,
@@ -334,24 +348,74 @@ export function IphoneUnitModal({
   onClose,
   onSaved,
 }: IphoneUnitModalProps) {
-  const [branchId, setBranchId] = useState("");
-  const [namaUnit, setNamaUnit] = useState("");
-  const [tipe, setTipe] = useState("iPhone 16");
-  const [storage, setStorage] = useState("128 GB");
-  const [warna, setWarna] = useState("Ultramarine");
-  const [batteryHealth, setBatteryHealth] = useState("100%");
-  const [status, setStatus] = useState<"aktif" | "perawatan" | "nonaktif">(
-    "aktif"
+  const defaultSpec =
+    IPHONE_MODEL_SPECS.find((s) => s.model === "iPhone 16") ||
+    IPHONE_MODEL_SPECS[0];
+
+  const [branchId, setBranchId] = useState(
+    () => initialUnit?.branch_id || defaultBranchId || branches[0]?.id || ""
   );
-  const [displayOrder, setDisplayOrder] = useState<number>(0);
-  const [imageUrl, setImageUrl] = useState("");
-  const [uploadedFileName, setUploadedFileName] = useState("");
+  const [namaUnit, setNamaUnit] = useState(
+    () => initialUnit?.nama_unit || defaultSpec.model
+  );
+  const [tipe, setTipe] = useState(() => initialUnit?.tipe || defaultSpec.model);
+  const [storage, setStorage] = useState(
+    () => initialUnit?.storage || defaultSpec.storages[0]
+  );
+  const [warna, setWarna] = useState(
+    () => initialUnit?.warna || defaultSpec.colors[0]
+  );
+  const [batteryHealth, setBatteryHealth] = useState(
+    () => initialUnit?.battery_health || "100%"
+  );
+  const [status, setStatus] = useState<"aktif" | "perawatan" | "nonaktif">(
+    () => initialUnit?.status || "aktif"
+  );
+  const [displayOrder, setDisplayOrder] = useState<number>(
+    () => initialUnit?.display_order || 0
+  );
+  const [imageUrl, setImageUrl] = useState(() => initialUnit?.image_url || "");
+  const [uploadedFileName, setUploadedFileName] = useState(() =>
+    initialUnit?.image_url ? "foto-unit-tersimpan.png" : ""
+  );
   const [uploadingImage, setUploadingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [deskripsi, setDeskripsi] = useState("");
+  const [deskripsi, setDeskripsi] = useState(
+    () =>
+      initialUnit?.deskripsi ||
+      "iPhone pilihan dengan desain premium dan performa optimal. Dilengkapi kamera berkualitas tinggi untuk mengabadikan setiap momen, serta siap digunakan untuk berbagai kebutuhan. Informasi kondisi, spesifikasi, dan kelengkapan unit tersedia pada detail perangkat."
+  );
 
   // Price variants state
-  const [unitVariants, setUnitVariants] = useState<DraftVariant[]>([]);
+  const [unitVariants, setUnitVariants] = useState<DraftVariant[]>(() => {
+    if (initialUnit) {
+      return existingVariants
+        .filter((v) => v.iphone_id === initialUnit.id)
+        .map((v) => ({
+          id: v.id,
+          nama_varian: v.nama_varian,
+          harga: String(v.harga),
+          harga_promo: v.harga_promo ? String(v.harga_promo) : "",
+          promo_start: v.promo_start || "",
+          promo_end: v.promo_end || "",
+          badge: v.badge || "",
+          promo_description: v.promo_description || "",
+          is_active: v.is_active,
+        }));
+    }
+    return [
+      {
+        nama_varian: "1 Hari",
+        harga: "210000",
+        harga_promo: "",
+        promo_start: "",
+        promo_end: "",
+        badge: "",
+        promo_description: "Sewa 24 Jam Penuh",
+        is_active: true,
+      },
+    ];
+  });
   const [editingVariantIdx, setEditingVariantIdx] = useState<number | null>(
     null
   );
@@ -369,79 +433,6 @@ export function IphoneUnitModal({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [variantError, setVariantError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setVariantError(null);
-    setConfirmDeleteVariantIdx(null);
-    setEditingVariantIdx(null);
-
-    if (initialUnit) {
-      setBranchId(initialUnit.branch_id);
-      setNamaUnit(initialUnit.nama_unit);
-      setTipe(initialUnit.tipe);
-      setStorage(initialUnit.storage);
-      setWarna(initialUnit.warna);
-      setBatteryHealth(initialUnit.battery_health);
-      setStatus(initialUnit.status);
-      setDisplayOrder(initialUnit.display_order || 0);
-      setImageUrl(initialUnit.image_url || "");
-      setUploadedFileName(
-        initialUnit.image_url ? "foto-unit-tersimpan.png" : ""
-      );
-      setDeskripsi(initialUnit.deskripsi || "");
-
-      const filtered = existingVariants
-        .filter((v) => v.iphone_id === initialUnit.id)
-        .map((v) => ({
-          id: v.id,
-          nama_varian: v.nama_varian,
-          harga: String(v.harga),
-          harga_promo: v.harga_promo ? String(v.harga_promo) : "",
-          promo_start: v.promo_start || "",
-          promo_end: v.promo_end || "",
-          badge: v.badge || "",
-          promo_description: v.promo_description || "",
-          is_active: v.is_active,
-        }));
-      setUnitVariants(filtered);
-    } else {
-      const firstBranch = defaultBranchId || branches[0]?.id || "";
-      const defaultSpec =
-        IPHONE_MODEL_SPECS.find((s) => s.model === "iPhone 16") ||
-        IPHONE_MODEL_SPECS[0];
-      const defModel = defaultSpec.model;
-      const defStorage = defaultSpec.storages[0];
-      const defColor = defaultSpec.colors[0];
-
-      setBranchId(firstBranch);
-      setTipe(defModel);
-      setStorage(defStorage);
-      setWarna(defColor);
-      setNamaUnit(defModel);
-      setBatteryHealth("100%");
-      setStatus("aktif");
-      setDisplayOrder(0);
-      setImageUrl("");
-      setUploadedFileName("");
-      setDeskripsi(
-        "iPhone pilihan dengan desain premium dan performa optimal. Dilengkapi kamera berkualitas tinggi untuk mengabadikan setiap momen, serta siap digunakan untuk berbagai kebutuhan. Informasi kondisi, spesifikasi, dan kelengkapan unit tersedia pada detail perangkat."
-      );
-      setUnitVariants([
-        {
-          nama_varian: "1 Hari",
-          harga: "210000",
-          harga_promo: "",
-          promo_start: "",
-          promo_end: "",
-          badge: "",
-          promo_description: "Sewa 24 Jam Penuh",
-          is_active: true,
-        },
-      ]);
-    }
-  }, [open, initialUnit, branches, defaultBranchId, existingVariants]);
 
   // Dependent Storage & Color options based on selected Model / Tipe iPhone
   const activeModelSpec = useMemo(() => {
@@ -523,8 +514,6 @@ export function IphoneUnitModal({
     }
     return opts;
   }, [activeModelSpec, warna]);
-
-  if (!open) return null;
 
   function handleAutoLabel(nextTipe: string) {
     if (!initialUnit) {
@@ -1321,11 +1310,23 @@ export function IphoneUnitModal({
               <div className="space-y-2">
                 {unitVariants.map((v, idx) => {
                   const isBeingEdited = editingVariantIdx === idx;
-                  const effectiveBadge = resolveVariantBadge(
-                    Number(v.harga),
-                    v.harga_promo ? Number(v.harga_promo) : null,
-                    v.badge || ""
-                  );
+                  const promoStatus = getPromoStatus({
+                    harga: Number(v.harga),
+                    harga_promo: v.harga_promo ? Number(v.harga_promo) : null,
+                    promo_start: v.promo_start || null,
+                    promo_end: v.promo_end || null,
+                  });
+                  const promoIsActive = promoStatus === "active";
+                  const effectiveBadge =
+                    promoStatus === "expired" || promoStatus === "upcoming"
+                      ? ""
+                      : resolveVariantBadge(
+                          Number(v.harga),
+                          promoIsActive && v.harga_promo
+                            ? Number(v.harga_promo)
+                            : null,
+                          v.badge || ""
+                        );
                   return (
                     <div
                       key={v.id || idx}
@@ -1344,10 +1345,24 @@ export function IphoneUnitModal({
                             {effectiveBadge}
                           </span>
                         )}
+                        {promoStatus === "expired" && (
+                          <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-[10px] font-semibold text-gray-600">
+                            Promo Berakhir ({v.promo_end})
+                          </span>
+                        )}
+                        {promoStatus === "upcoming" && (
+                          <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                            Promo Mulai {v.promo_start}
+                          </span>
+                        )}
                         <span className="text-[13px] font-bold text-[#0071E3]">
-                          {formatRupiah(Number(v.harga_promo || v.harga))}
+                          {formatRupiah(
+                            promoIsActive && v.harga_promo
+                              ? Number(v.harga_promo)
+                              : Number(v.harga)
+                          )}
                         </span>
-                        {v.harga_promo && (
+                        {promoIsActive && v.harga_promo && (
                           <span className="text-[11px] line-through text-[#86868B]">
                             {formatRupiah(Number(v.harga))}
                           </span>
@@ -1652,8 +1667,19 @@ interface RentalModalProps {
   onSaved: () => void;
 }
 
-export function RentalModal({
-  open,
+export function RentalModal(props: RentalModalProps) {
+  if (!props.open) return null;
+  return (
+    <RentalModalInner
+      key={`${props.initialRental?.id || "new-rental"}-${
+        props.defaultConversationId || ""
+      }`}
+      {...props}
+    />
+  );
+}
+
+function RentalModalInner({
   initialRental,
   branches,
   iphones,
@@ -1663,27 +1689,101 @@ export function RentalModal({
   onClose,
   onSaved,
 }: RentalModalProps) {
+  const [initDefaults] = useState(() => {
+    const today = new Date();
+    const tomorrow = new Date(today);
+    tomorrow.setDate(today.getDate() + 1);
+    const todayStr = today.toISOString().slice(0, 10);
+    const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+
+    if (initialRental) {
+      return {
+        namaPelanggan: initialRental.customers?.nama || "",
+        noWhatsapp: initialRental.customers?.no_whatsapp || "",
+        jaminan: initialRental.jaminan || "",
+        lokasiPenggunaan: initialRental.lokasi_penggunaan || "",
+        branchId: initialRental.branch_id,
+        iphoneId: initialRental.iphone_id,
+        priceVariantId: initialRental.price_variant_id,
+        tanggalPengambilan: initialRental.tanggal_pengambilan,
+        jamPengambilan: (initialRental.jam_pengambilan || "14:00").slice(0, 5),
+        tanggalPengembalian: initialRental.tanggal_pengembalian,
+        jamPengembalian: (initialRental.jam_pengembalian || "14:00").slice(0, 5),
+        totalBayar: String(initialRental.total_bayar),
+        dp: String(initialRental.dp),
+        statusSewa: initialRental.status_sewa,
+        catatan: initialRental.catatan || "",
+      };
+    }
+
+    const defaultBranch = branches[0]?.id || "";
+    const branchUnits = iphones.filter(
+      (u) => u.branch_id === defaultBranch && u.status === "aktif"
+    );
+    const firstUnit = branchUnits[0] || iphones[0] || null;
+    const unitVars = firstUnit
+      ? priceVariants.filter((v) => v.iphone_id === firstUnit.id && v.is_active)
+      : [];
+    const firstVar = unitVars[0] || null;
+    const initialPrice = firstVar ? getEffectivePrice(firstVar) : 0;
+    const autoReturn = computeReturnSchedule(
+      todayStr,
+      "14:00",
+      getVariantDurationHours(firstVar?.nama_varian)
+    );
+
+    return {
+      namaPelanggan: "",
+      noWhatsapp: "",
+      jaminan: "KTP Asli / KTM Mahasiswa",
+      lokasiPenggunaan: "Wilayah Aceh",
+      branchId: firstUnit?.branch_id || defaultBranch,
+      iphoneId: firstUnit?.id || "",
+      priceVariantId: firstVar?.id || "",
+      tanggalPengambilan: todayStr,
+      jamPengambilan: "14:00",
+      tanggalPengembalian: autoReturn?.date || tomorrowStr,
+      jamPengembalian: autoReturn?.time || "14:00",
+      totalBayar: String(initialPrice),
+      dp: String(initialPrice),
+      statusSewa: "terjadwal" as const,
+      catatan: "Kondisi mulus 100%, termasuk kabel USB-C & case pelindung.",
+    };
+  });
+
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [namaPelanggan, setNamaPelanggan] = useState("");
-  const [noWhatsapp, setNoWhatsapp] = useState("");
-  const [jaminan, setJaminan] = useState("");
-  const [lokasiPenggunaan, setLokasiPenggunaan] = useState("");
+  const [namaPelanggan, setNamaPelanggan] = useState(initDefaults.namaPelanggan);
+  const [noWhatsapp, setNoWhatsapp] = useState(initDefaults.noWhatsapp);
+  const [jaminan, setJaminan] = useState(initDefaults.jaminan);
+  const [lokasiPenggunaan, setLokasiPenggunaan] = useState(
+    initDefaults.lokasiPenggunaan
+  );
 
-  const [branchId, setBranchId] = useState("");
-  const [iphoneId, setIphoneId] = useState("");
-  const [priceVariantId, setPriceVariantId] = useState("");
+  const [branchId, setBranchId] = useState(initDefaults.branchId);
+  const [iphoneId, setIphoneId] = useState(initDefaults.iphoneId);
+  const [priceVariantId, setPriceVariantId] = useState(
+    initDefaults.priceVariantId
+  );
 
-  const [tanggalPengambilan, setTanggalPengambilan] = useState("");
-  const [jamPengambilan, setJamPengambilan] = useState("14:00");
-  const [tanggalPengembalian, setTanggalPengembalian] = useState("");
-  const [jamPengembalian, setJamPengembalian] = useState("14:00");
+  const [tanggalPengambilan, setTanggalPengambilan] = useState(
+    initDefaults.tanggalPengambilan
+  );
+  const [jamPengambilan, setJamPengambilan] = useState(
+    initDefaults.jamPengambilan
+  );
+  const [tanggalPengembalian, setTanggalPengembalian] = useState(
+    initDefaults.tanggalPengembalian
+  );
+  const [jamPengembalian, setJamPengembalian] = useState(
+    initDefaults.jamPengembalian
+  );
 
-  const [totalBayar, setTotalBayar] = useState<string>("0");
-  const [dp, setDp] = useState<string>("0");
+  const [totalBayar, setTotalBayar] = useState<string>(initDefaults.totalBayar);
+  const [dp, setDp] = useState<string>(initDefaults.dp);
   const [statusSewa, setStatusSewa] = useState<
     "terjadwal" | "sedang_disewa" | "selesai" | "dibatalkan"
-  >("terjadwal");
-  const [catatan, setCatatan] = useState("");
+  >(initDefaults.statusSewa);
+  const [catatan, setCatatan] = useState(initDefaults.catatan);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1729,79 +1829,6 @@ export function RentalModal({
       })
       .slice(0, 5);
   }, [initialRental, activeSuggestField, customers, namaPelanggan, noWhatsapp]);
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setSelectedCustomerId("");
-    setActiveSuggestField(null);
-
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    const todayStr = today.toISOString().slice(0, 10);
-    const tomorrowStr = tomorrow.toISOString().slice(0, 10);
-
-    if (initialRental) {
-      setNamaPelanggan(initialRental.customers?.nama || "");
-      setNoWhatsapp(initialRental.customers?.no_whatsapp || "");
-      setJaminan(initialRental.jaminan || "");
-      setLokasiPenggunaan(initialRental.lokasi_penggunaan || "");
-      setBranchId(initialRental.branch_id);
-      setIphoneId(initialRental.iphone_id);
-      setPriceVariantId(initialRental.price_variant_id);
-      setTanggalPengambilan(initialRental.tanggal_pengambilan);
-      setJamPengambilan(
-        (initialRental.jam_pengambilan || "14:00").slice(0, 5)
-      );
-      setTanggalPengembalian(initialRental.tanggal_pengembalian);
-      setJamPengembalian(
-        (initialRental.jam_pengembalian || "14:00").slice(0, 5)
-      );
-      setTotalBayar(String(initialRental.total_bayar));
-      setDp(String(initialRental.dp));
-      setStatusSewa(initialRental.status_sewa);
-      setCatatan(initialRental.catatan || "");
-    } else {
-      const defaultBranch = branches[0]?.id || "";
-      const branchUnits = iphones.filter(
-        (u) => u.branch_id === defaultBranch && u.status === "aktif"
-      );
-      const firstUnit = branchUnits[0] || iphones[0] || null;
-      const unitVars = firstUnit
-        ? priceVariants.filter(
-            (v) => v.iphone_id === firstUnit.id && v.is_active
-          )
-        : [];
-      const firstVar = unitVars[0] || null;
-      const initialPrice = firstVar
-        ? firstVar.harga_promo ?? firstVar.harga
-        : 0;
-
-      setNamaPelanggan("");
-      setNoWhatsapp("");
-      setJaminan("KTP Asli / KTM Mahasiswa");
-      setLokasiPenggunaan("Wilayah Aceh");
-      setBranchId(firstUnit?.branch_id || defaultBranch);
-      setIphoneId(firstUnit?.id || "");
-      setPriceVariantId(firstVar?.id || "");
-      setTanggalPengambilan(todayStr);
-      setJamPengambilan("14:00");
-      const autoReturn = computeReturnSchedule(
-        todayStr,
-        "14:00",
-        getVariantDurationHours(firstVar?.nama_varian)
-      );
-      setTanggalPengembalian(autoReturn?.date || tomorrowStr);
-      setJamPengembalian(autoReturn?.time || "14:00");
-      setTotalBayar(String(initialPrice));
-      setDp(String(initialPrice));
-      setStatusSewa("terjadwal");
-      setCatatan("Kondisi mulus 100%, termasuk kabel USB-C & case pelindung.");
-    }
-  }, [open, initialRental, branches, iphones, priceVariants]);
-
-  if (!open) return null;
 
   const availableUnitsForBranch = iphones.filter(
     (u) =>
@@ -1849,7 +1876,7 @@ export function RentalModal({
       const v0 = vars[0] || null;
       setPriceVariantId(v0?.id || "");
       if (v0) {
-        const price = v0.harga_promo ?? v0.harga;
+        const price = getEffectivePrice(v0);
         setTotalBayar(String(price));
         setDp(String(price));
         applyAutoReturn(v0);
@@ -1871,7 +1898,7 @@ export function RentalModal({
     const v0 = vars[0] || null;
     setPriceVariantId(v0?.id || "");
     if (v0) {
-      const price = v0.harga_promo ?? v0.harga;
+      const price = getEffectivePrice(v0);
       setTotalBayar(String(price));
       setDp(String(price));
       applyAutoReturn(v0);
@@ -1880,7 +1907,7 @@ export function RentalModal({
 
   function handleVariantSelect(v: PriceVariant) {
     setPriceVariantId(v.id);
-    const price = v.harga_promo ?? v.harga;
+    const price = getEffectivePrice(v);
     setTotalBayar(String(price));
     setDp(String(price));
     applyAutoReturn(v);
@@ -2301,8 +2328,7 @@ export function RentalModal({
                               : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF]"
                           }`}
                         >
-                          {v.nama_varian} (
-                          {formatRupiah(v.harga_promo ?? v.harga)})
+                          {v.nama_varian} ({formatRupiah(getEffectivePrice(v))})
                         </button>
                       );
                     })}
@@ -2619,48 +2645,50 @@ const EXPENSE_CATEGORIES = [
   { id: "Konsumsi & Rutin", icon: <CoffeeIcon className="h-4.5 w-4.5" /> },
 ];
 
-export function ExpenseModal({
-  open,
+export function ExpenseModal(props: ExpenseModalProps) {
+  if (!props.open) return null;
+  return (
+    <ExpenseModalInner
+      key={props.initialExpense?.id || "new-expense"}
+      {...props}
+    />
+  );
+}
+
+function ExpenseModalInner({
   initialExpense,
   branches,
   onClose,
   onSaved,
 }: ExpenseModalProps) {
-  const [tanggal, setTanggal] = useState("");
-  const [branchId, setBranchId] = useState("");
-  const [kategori, setKategori] = useState("Sparepart & Reparasi");
-  const [deskripsi, setDeskripsi] = useState("");
-  const [nominal, setNominal] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    setError(null);
-
+  const [initExpense] = useState(() => {
     if (initialExpense) {
-      setTanggal(initialExpense.tanggal);
-      setBranchId(initialExpense.branch_id);
-      setNominal(String(initialExpense.nominal));
-
       const rawKet = initialExpense.keterangan || "";
       const match = rawKet.match(/^\[(.*?)\]\s*(.*)$/);
-      if (match) {
-        setKategori(match[1]);
-        setDeskripsi(match[2]);
-      } else {
-        setDeskripsi(rawKet);
-      }
-    } else {
-      setTanggal(new Date().toISOString().slice(0, 10));
-      setBranchId(branches[0]?.id || "");
-      setKategori("Sparepart & Reparasi");
-      setDeskripsi("");
-      setNominal("");
+      return {
+        tanggal: initialExpense.tanggal,
+        branchId: initialExpense.branch_id,
+        kategori: match ? match[1] : "Sparepart & Reparasi",
+        deskripsi: match ? match[2] : rawKet,
+        nominal: String(initialExpense.nominal),
+      };
     }
-  }, [open, initialExpense, branches]);
+    return {
+      tanggal: new Date().toISOString().slice(0, 10),
+      branchId: branches[0]?.id || "",
+      kategori: "Sparepart & Reparasi",
+      deskripsi: "",
+      nominal: "",
+    };
+  });
 
-  if (!open) return null;
+  const [tanggal, setTanggal] = useState(initExpense.tanggal);
+  const [branchId, setBranchId] = useState(initExpense.branchId);
+  const [kategori, setKategori] = useState(initExpense.kategori);
+  const [deskripsi, setDeskripsi] = useState(initExpense.deskripsi);
+  const [nominal, setNominal] = useState(initExpense.nominal);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -3076,15 +3104,17 @@ export function IphoneCatalogDetailModal({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {unitVariants.map((v) => {
-                  const hasPromo =
-                    v.harga_promo !== null &&
-                    v.harga_promo > 0 &&
-                    v.harga_promo < v.harga;
-                  const resolvedBadge =
-                    v.badge?.trim() ||
-                    (hasPromo
-                      ? `Diskon ${Math.round(((v.harga - (v.harga_promo ?? v.harga)) / v.harga) * 100)}%`
-                      : "");
+                  const hasPromo = isPromoValid(v);
+                  const effectivePrice = getEffectivePrice(v);
+                  const hasExpiredOrUpcomingPromo =
+                    Boolean(v.harga_promo && Number(v.harga_promo) > 0) &&
+                    !hasPromo;
+                  const resolvedBadge = hasExpiredOrUpcomingPromo
+                    ? ""
+                    : v.badge?.trim() ||
+                      (hasPromo
+                        ? `Diskon ${Math.round(((v.harga - effectivePrice) / v.harga) * 100)}%`
+                        : "");
                   return (
                     <div
                       key={v.id}
@@ -3101,7 +3131,7 @@ export function IphoneCatalogDetailModal({
                             </span>
                           )}
                         </div>
-                        {v.promo_description && (
+                        {!hasExpiredOrUpcomingPromo && v.promo_description && (
                           <p className="text-[11px] text-[#6E6E73] mt-0.5">
                             {v.promo_description}
                           </p>
@@ -3115,7 +3145,7 @@ export function IphoneCatalogDetailModal({
                           </p>
                         )}
                         <p className="text-[15px] font-bold text-[#0071E3]">
-                          {formatRupiah(hasPromo ? v.harga_promo! : v.harga)}
+                          {formatRupiah(effectivePrice)}
                         </p>
                       </div>
                     </div>

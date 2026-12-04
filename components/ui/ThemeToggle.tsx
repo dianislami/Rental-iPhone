@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { MoonIcon, SunIcon } from "@/components/ui/Icons";
 
 interface ThemeToggleProps {
@@ -27,52 +27,46 @@ function applyTheme(nextDark: boolean) {
   );
 }
 
+function subscribeTheme(onStoreChange: () => void) {
+  function handleThemeSync() {
+    onStoreChange();
+  }
+
+  function handleStorage(e: StorageEvent) {
+    if (e.key === STORAGE_KEY) {
+      const nextDark = e.newValue === "dark";
+      const root = document.documentElement;
+      root.classList.toggle("dark", nextDark);
+      root.setAttribute("data-theme", nextDark ? "dark" : "light");
+      root.style.colorScheme = nextDark ? "dark" : "light";
+      onStoreChange();
+    }
+  }
+
+  window.addEventListener(THEME_EVENT, handleThemeSync);
+  window.addEventListener("storage", handleStorage);
+  return () => {
+    window.removeEventListener(THEME_EVENT, handleThemeSync);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getThemeSnapshot(): boolean {
+  return (
+    document.documentElement.classList.contains("dark") ||
+    document.documentElement.getAttribute("data-theme") === "dark"
+  );
+}
+
 export function ThemeToggle({
   className = "",
   showLabel = false,
 }: ThemeToggleProps) {
-  const [isDark, setIsDark] = useState(false);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    const initialDark =
-      document.documentElement.classList.contains("dark") ||
-      document.documentElement.getAttribute("data-theme") === "dark";
-    setIsDark(initialDark);
-    setMounted(true);
-
-    function handleThemeSync(e: Event) {
-      const custom = e as CustomEvent<{ isDark: boolean }>;
-      if (typeof custom.detail?.isDark === "boolean") {
-        setIsDark(custom.detail.isDark);
-      } else {
-        setIsDark(
-          document.documentElement.classList.contains("dark") ||
-            document.documentElement.getAttribute("data-theme") === "dark"
-        );
-      }
-    }
-
-    function handleStorage(e: StorageEvent) {
-      if (e.key === STORAGE_KEY) {
-        const nextDark = e.newValue === "dark";
-        const root = document.documentElement;
-        root.classList.toggle("dark", nextDark);
-        root.setAttribute("data-theme", nextDark ? "dark" : "light");
-        root.style.colorScheme = nextDark ? "dark" : "light";
-        setIsDark(nextDark);
-      }
-    }
-
-    window.addEventListener(THEME_EVENT, handleThemeSync);
-    window.addEventListener("storage", handleStorage);
-    return () => {
-      window.removeEventListener(THEME_EVENT, handleThemeSync);
-      window.removeEventListener("storage", handleStorage);
-    };
-  }, []);
-
-  const activeDark = mounted && isDark;
+  const activeDark = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    () => false
+  );
 
   return (
     <div
@@ -82,10 +76,7 @@ export function ThemeToggle({
     >
       <button
         type="button"
-        onClick={() => {
-          setIsDark(false);
-          applyTheme(false);
-        }}
+        onClick={() => applyTheme(false)}
         aria-label="Light Mode"
         aria-pressed={!activeDark}
         title="Light Mode"
@@ -103,10 +94,7 @@ export function ThemeToggle({
 
       <button
         type="button"
-        onClick={() => {
-          setIsDark(true);
-          applyTheme(true);
-        }}
+        onClick={() => applyTheme(true)}
         aria-label="Dark Mode"
         aria-pressed={activeDark}
         title="Dark Mode"

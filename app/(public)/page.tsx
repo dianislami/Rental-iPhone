@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { Footer } from "@/components/public/Footer";
@@ -21,63 +21,77 @@ import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
+  sortUnitsByMostBooked,
 } from "@/lib/public-data";
+import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
 export default function HomePage() {
   const [featuredUnits, setFeaturedUnits] = useState<IphoneUnit[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadHomeData() {
+  const loadHomeData = useCallback(async (silent = false) => {
+    if (!silent) {
       setLoading(true);
-      try {
-        const [iphonesRes, variantsRes, branchesRes] = await Promise.all([
-          fetch("/api/iphones", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/branches", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-        ]);
-
-        if (!isMounted) return;
-
-        const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
-          ? variantsRes.data
-          : [];
-        const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
-          ? iphonesRes.data
-          : [];
-        const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
-          ? branchesRes.data
-          : [];
-
-        const activeIphones = rawIphones
-          .filter((u) => u.status !== "nonaktif")
-          .map((u) => enrichIphoneUnit(u, allVariants));
-
-        setFeaturedUnits(activeIphones.slice(0, 3));
-        setBranches(
-          rawBranches.map((b) => enrichBranchWithUnits(b, activeIphones))
-        );
-      } catch (err) {
-        console.error("Failed to load home data from database:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
     }
+    try {
+      const [iphonesRes, variantsRes, branchesRes] = await Promise.all([
+        fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/branches", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+      ]);
 
-    loadHomeData();
-    return () => {
-      isMounted = false;
-    };
+      const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
+        ? variantsRes.data
+        : [];
+      const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
+        ? iphonesRes.data
+        : [];
+      const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
+        ? branchesRes.data
+        : [];
+
+      const activeIphones = rawIphones
+        .filter((u) => u.status !== "nonaktif")
+        .map((u) => enrichIphoneUnit(u, allVariants));
+
+      // Urutkan "Unit Paling Diminati" berdasarkan jumlah pemesanan terbanyak
+      const mostBooked = sortUnitsByMostBooked(activeIphones);
+
+      setFeaturedUnits(mostBooked.slice(0, 3));
+      setBranches(
+        rawBranches.map((b) => enrichBranchWithUnits(b, activeIphones))
+      );
+    } catch (err) {
+      console.error("Failed to load home data from database:", err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadHomeData(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadHomeData]);
+
+  // Supabase Realtime: perbarui unit populer & cabang secara otomatis tanpa refresh
+  useCatalogRealtime(
+    () => {
+      void loadHomeData(true);
+    },
+    {
+      channelName: "public-home-catalog-realtime",
+      includeRentals: true,
+    }
+  );
 
   const whyChooseItems = [
     {

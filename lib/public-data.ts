@@ -54,6 +54,7 @@ export interface IphoneUnit {
   display_variant_name?: string | null;
   discount_percent?: number | null;
   has_active_promo?: boolean;
+  rental_count?: number;
   variants?: PriceVariant[];
 }
 
@@ -123,29 +124,71 @@ export function getColorHex(colorName: string): string {
   return "#323130";
 }
 
-export function isPromoValid(variant: PriceVariant): boolean {
-  const harga = Number(variant.harga);
-  const hargaPromo =
-    variant.harga_promo === null || variant.harga_promo === undefined
-      ? null
-      : Number(variant.harga_promo);
-
-  return (
-    hargaPromo !== null &&
-    Number.isFinite(harga) &&
-    Number.isFinite(hargaPromo) &&
-    hargaPromo > 0 &&
-    hargaPromo < harga
-  );
+export function getLocalTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-export function getEffectivePrice(variant: PriceVariant): number {
+export type PromoStatus = "none" | "upcoming" | "active" | "expired";
+
+export function getPromoStatus(
+  variant: Pick<
+    PriceVariant,
+    "harga" | "harga_promo" | "promo_start" | "promo_end"
+  >,
+  todayKey?: string
+): PromoStatus {
   const harga = Number(variant.harga);
   const hargaPromo =
     variant.harga_promo === null || variant.harga_promo === undefined
       ? null
       : Number(variant.harga_promo);
-  return isPromoValid(variant) && hargaPromo ? hargaPromo : harga;
+
+  if (
+    hargaPromo === null ||
+    !Number.isFinite(harga) ||
+    !Number.isFinite(hargaPromo) ||
+    hargaPromo <= 0 ||
+    hargaPromo >= harga
+  ) {
+    return "none";
+  }
+
+  const today = todayKey || getLocalTodayDateKey();
+  const start = (variant.promo_start || "").slice(0, 10);
+  const end = (variant.promo_end || "").slice(0, 10);
+
+  if (end && today > end) return "expired";
+  if (start && today < start) return "upcoming";
+  return "active";
+}
+
+export function isPromoValid(
+  variant: Pick<
+    PriceVariant,
+    "harga" | "harga_promo" | "promo_start" | "promo_end"
+  >,
+  todayKey?: string
+): boolean {
+  return getPromoStatus(variant, todayKey) === "active";
+}
+
+export function getEffectivePrice(
+  variant: Pick<
+    PriceVariant,
+    "harga" | "harga_promo" | "promo_start" | "promo_end"
+  >,
+  todayKey?: string
+): number {
+  const harga = Number(variant.harga);
+  const hargaPromo =
+    variant.harga_promo === null || variant.harga_promo === undefined
+      ? null
+      : Number(variant.harga_promo);
+  return isPromoValid(variant, todayKey) && hargaPromo ? hargaPromo : harga;
 }
 
 export function enrichBranchWithUnits(
@@ -243,8 +286,16 @@ export function enrichIphoneUnit(
     activePromoVariants.find((v) => v.badge && v.badge.trim())?.badge?.trim() ||
     null;
 
+  // Badge manual hanya diambil dari varian yang TIDAK sedang dalam status promo kedaluwarsa/belum aktif
   const anyManualBadge =
-    unitVariants.find((v) => v.badge && v.badge.trim())?.badge?.trim() || null;
+    unitVariants
+      .find(
+        (v) =>
+          v.badge &&
+          v.badge.trim() &&
+          (getPromoStatus(v) === "none" || getPromoStatus(v) === "active")
+      )
+      ?.badge?.trim() || null;
 
   const badgeFromDb =
     promoBadgeFromDb ||
@@ -273,6 +324,63 @@ export function enrichIphoneUnit(
         : unit.status === "perawatan"
         ? "PERAWATAN"
         : "NONAKTIF",
+    rental_count: Number(unit.rental_count) || 0,
     variants: unitVariants,
   };
+}
+
+/**
+ * Urutan Homepage ("Unit Paling Diminati"):
+ * Unit aktif di atas perawatan -> jumlah pemesanan terbanyak -> diskon aktif -> display_order
+ */
+export function sortUnitsByMostBooked(units: IphoneUnit[]): IphoneUnit[] {
+  return [...units].sort((a, b) => {
+    const aActive = a.status === "aktif" ? 1 : 0;
+    const bActive = b.status === "aktif" ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+
+    const aOrders = Number(a.rental_count) || 0;
+    const bOrders = Number(b.rental_count) || 0;
+    if (bOrders !== aOrders) return bOrders - aOrders;
+
+    const aPromo = a.has_active_promo ? 1 : 0;
+    const bPromo = b.has_active_promo ? 1 : 0;
+    if (bPromo !== aPromo) return bPromo - aPromo;
+
+    return (a.display_order || 0) - (b.display_order || 0);
+  });
+}
+
+/**
+ * Urutan Default Katalog Publik ("Terlaris & Promo"):
+ * Menggabungkan bobot unit berdiskon + jumlah pemesanan (laris).
+ * Unit dengan diskon berada di posisi tinggi, dan unit yang banyak dipesan
+ * juga otomatis naik ke urutan atas.
+ */
+export function sortUnitsByPopularAndPromo(units: IphoneUnit[]): IphoneUnit[] {
+  const scoreOf = (u: IphoneUnit): number => {
+    const orders = Number(u.rental_count) || 0;
+    const hasPromo =
+      Boolean(u.has_active_promo) ||
+      Boolean(u.discount_percent && u.discount_percent > 0);
+    const discountBonus = hasPromo
+      ? 100 + Math.min(Number(u.discount_percent) || 0, 50)
+      : 0;
+    const popularityBonus = orders * 30;
+    return discountBonus + popularityBonus;
+  };
+
+  return [...units].sort((a, b) => {
+    const aActive = a.status === "aktif" ? 1 : 0;
+    const bActive = b.status === "aktif" ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+
+    const diff = scoreOf(b) - scoreOf(a);
+    if (diff !== 0) return diff;
+
+    const orderDiff = (Number(b.rental_count) || 0) - (Number(a.rental_count) || 0);
+    if (orderDiff !== 0) return orderDiff;
+
+    return (a.display_order || 0) - (b.display_order || 0);
+  });
 }

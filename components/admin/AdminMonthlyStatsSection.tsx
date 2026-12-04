@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
+import { useClientMonthKey } from "@/lib/use-client-clock";
 import {
   BarChartIcon,
   CalendarIcon,
@@ -119,20 +120,9 @@ export function AdminMonthlyStatsSection({
   rentals,
   expenses,
 }: AdminMonthlyStatsSectionProps) {
-  const [currentMonthKey, setCurrentMonthKey] = useState<string>("");
+  const currentMonthKey = useClientMonthKey();
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
-
-  // Initialize current month on client (safe for Next.js 16 Cache Components)
-  useEffect(() => {
-    const now = new Date();
-    const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}`;
-    setCurrentMonthKey(key);
-    setSelectedMonth((prev) => prev || key);
-  }, []);
 
   // Build available month options (12 recent months + all months appearing in DB)
   const monthOptions = useMemo(() => {
@@ -263,9 +253,6 @@ export function AdminMonthlyStatsSection({
   );
 
   const incomeDelta = calcDeltaPct(currentStats.income, prevStats.income);
-  const expenseDelta = calcDeltaPct(currentStats.expense, prevStats.expense);
-  const netDelta = calcDeltaPct(currentStats.netProfit, prevStats.netProfit);
-  const txDelta = calcDeltaPct(currentStats.txCount, prevStats.txCount);
 
   // 6-Month trend window: keep anchor stable on currentMonthKey if activeMonth is within last 6 months
   const trendMonths = useMemo(() => {
@@ -371,39 +358,6 @@ export function AdminMonthlyStatsSection({
   const totalBranchIncome =
     branchBreakdown.reduce((sum, b) => sum + b.income, 0) || 1;
 
-  function renderDeltaBadge(
-    delta: number | null,
-    invertColors = false
-  ): React.ReactNode {
-    if (delta === null) {
-      return (
-        <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
-          Baru bulan ini
-        </span>
-      );
-    }
-    if (delta === 0) {
-      return (
-        <span className="inline-flex items-center rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[10px] font-semibold text-[#6E6E73]">
-          0% vs {formatMonthLabel(prevMonth, true)}
-        </span>
-      );
-    }
-    const isGood = invertColors ? delta < 0 : delta > 0;
-    return (
-      <span
-        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
-          isGood
-            ? "bg-emerald-50 text-emerald-700"
-            : "bg-red-50 text-red-600"
-        }`}
-      >
-        {delta > 0 ? `+${delta}%` : `${delta}%`} vs{" "}
-        {formatMonthLabel(prevMonth, true)}
-      </span>
-    );
-  }
-
   return (
     <section className="space-y-5">
       {/* Section Header & Month Controls */}
@@ -500,12 +454,6 @@ export function AdminMonthlyStatsSection({
             <p className="text-2xl font-bold text-[#0071E3]">
               {formatRupiah(currentStats.income)}
             </p>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-              {renderDeltaBadge(incomeDelta)}
-              <span className="text-[11px] text-[#86868B]">
-                {currentStats.txCount} transaksi
-              </span>
-            </div>
           </div>
         </div>
 
@@ -523,12 +471,6 @@ export function AdminMonthlyStatsSection({
             <p className="text-2xl font-bold text-red-600">
               {formatRupiah(currentStats.expense)}
             </p>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-              {renderDeltaBadge(expenseDelta, true)}
-              <span className="text-[11px] text-[#86868B]">
-                {currentStats.expenseCount} catatan
-              </span>
-            </div>
           </div>
         </div>
 
@@ -552,12 +494,6 @@ export function AdminMonthlyStatsSection({
             >
               {formatRupiah(currentStats.netProfit)}
             </p>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-              {renderDeltaBadge(netDelta)}
-              <span className="text-[11px] font-semibold text-[#6E6E73]">
-                Margin {currentStats.marginPct}%
-              </span>
-            </div>
           </div>
         </div>
 
@@ -578,12 +514,6 @@ export function AdminMonthlyStatsSection({
               </span>
               <span className="text-[12.5px] text-[#86868B]">
                 sewa • {currentStats.uniqueCustomers} penyewa
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-              {renderDeltaBadge(txDelta)}
-              <span className="text-[11px] font-semibold text-[#6E6E73]">
-                Avg {formatCompactRupiah(currentStats.avgRental)}
               </span>
             </div>
           </div>
@@ -705,7 +635,7 @@ export function AdminMonthlyStatsSection({
         {/* Right: Auto Monthly Executive Insight Card */}
         <div className="lg:col-span-4 rounded-3xl apple-deep-blue-banner p-6 text-white shadow-md flex flex-col justify-between space-y-4">
           <div className="space-y-3">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[10.5px] font-bold uppercase tracking-widest text-sky-300">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[16px] font-bold uppercase tracking-widest text-sky-300">
               <SparklesIcon className="h-3.5 w-3.5" />
               <span>Insight {formatMonthLabel(activeMonth)}</span>
             </div>
@@ -781,18 +711,18 @@ export function AdminMonthlyStatsSection({
 
           <div className="pt-3 border-t border-white/15 grid grid-cols-2 gap-3 text-[11px]">
             <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-white/65 uppercase font-bold text-[9.5px]">
+              <p className="text-white/65 uppercase font-bold text-[12px]">
                 Selesai / Berjalan
               </p>
-              <p className="mt-1 text-[14px] font-bold text-white">
+              <p className="mt-1 text-[18px] font-bold text-white">
                 {currentStats.completedCount} / {currentStats.ongoingCount}
               </p>
             </div>
             <div className="rounded-2xl bg-white/10 p-3">
-              <p className="text-white/65 uppercase font-bold text-[9.5px]">
+              <p className="text-white/65 uppercase font-bold text-[12px]">
                 Sisa Tagihan (DP)
               </p>
-              <p className="mt-1 text-[14px] font-bold text-sky-300">
+              <p className="mt-1 text-[18px] font-bold text-sky-300">
                 {formatCompactRupiah(currentStats.pendingReceivable)}
               </p>
             </div>
@@ -813,9 +743,6 @@ export function AdminMonthlyStatsSection({
                 <h3 className="text-[14.5px] font-bold text-[#1D1D1F]">
                   Performa Cabang - {formatMonthLabel(activeMonth, true)}
                 </h3>
-                <p className="text-[11px] text-[#86868B]">
-                  Peringkat omset, transaksi, dan pengeluaran tiap cabang
-                </p>
               </div>
             </div>
           </div>
@@ -890,9 +817,6 @@ export function AdminMonthlyStatsSection({
                 <h3 className="text-[14.5px] font-bold text-[#1D1D1F]">
                   Unit &amp; Paket Terlaris - {formatMonthLabel(activeMonth, true)}
                 </h3>
-                <p className="text-[11px] text-[#86868B]">
-                  Seri iPhone dan durasi sewa paling diminati bulan ini
-                </p>
               </div>
             </div>
             {topVariant && (
