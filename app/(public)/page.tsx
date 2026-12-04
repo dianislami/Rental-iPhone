@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { Footer } from "@/components/public/Footer";
@@ -29,6 +29,8 @@ export default function HomePage() {
   const [featuredUnits, setFeaturedUnits] = useState<IphoneUnit[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [activeTestimonialIdx, setActiveTestimonialIdx] = useState<number>(1);
+  const testimonialTouchStartX = useRef<number | null>(null);
 
   const loadHomeData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -178,7 +180,8 @@ export default function HomePage() {
   ];
 
   return (
-    <div className="flex flex-col">
+    <div className="relative flex flex-col">
+      <div className="page-curtain-layer rounded-b-[28px] sm:rounded-b-[36px]">
       {/* 1. HERO SECTION */}
       <section className="relative overflow-hidden bg-[#F5F5F7] pt-10 pb-16 sm:pt-14 sm:pb-24 border-b border-[#D2D2D7]/50">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -671,7 +674,126 @@ export default function HomePage() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {/* Mobile: Stacked 3D Peek Carousel (Middle Card First, Side Cards Peeking Behind) */}
+          <div className="md:hidden" data-no-reveal>
+            <div
+              className="relative mx-auto h-[305px] w-full max-w-[360px] select-none touch-pan-y"
+              onTouchStart={(e) => {
+                testimonialTouchStartX.current = e.touches[0]?.clientX ?? null;
+              }}
+              onTouchEnd={(e) => {
+                const startX = testimonialTouchStartX.current;
+                const endX = e.changedTouches[0]?.clientX ?? null;
+                testimonialTouchStartX.current = null;
+                if (startX === null || endX === null) return;
+                const delta = endX - startX;
+                if (Math.abs(delta) < 36) return;
+                setActiveTestimonialIdx((prev) =>
+                  delta < 0
+                    ? (prev + 1) % testimonials.length
+                    : (prev - 1 + testimonials.length) % testimonials.length
+                );
+              }}
+            >
+              {testimonials.map((t, idx) => {
+                let offset = idx - activeTestimonialIdx;
+                if (offset > 1) offset -= testimonials.length;
+                if (offset < -1) offset += testimonials.length;
+                const isCenter = offset === 0;
+
+                const transformStyle = isCenter
+                  ? "translate3d(-50%, 0, 0) scale(1)"
+                  : offset < 0
+                  ? "translate3d(-69%, 10px, 0) scale(0.88)"
+                  : "translate3d(-31%, 10px, 0) scale(0.88)";
+
+                return (
+                  <div
+                    key={t.name}
+                    role="button"
+                    tabIndex={0}
+                    data-no-reveal
+                    onClick={() => {
+                      if (!isCenter) setActiveTestimonialIdx(idx);
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && !isCenter) {
+                        e.preventDefault();
+                        setActiveTestimonialIdx(idx);
+                      }
+                    }}
+                    style={{
+                      transform: transformStyle,
+                    }}
+                    className={`apple-card absolute top-0 left-1/2 w-[78%] min-h-[270px] flex flex-col justify-between rounded-3xl p-5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCenter
+                        ? "z-20 opacity-100 shadow-[0_18px_46px_rgba(0,113,227,0.13)] border-[#0071E3]/30"
+                        : "z-10 opacity-70 cursor-pointer hover:opacity-85"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center gap-1 text-[#0071E3] mb-3">
+                        {[...Array(5)].map((_, i) => (
+                          <svg
+                            key={i}
+                            className="h-3.5 w-3.5 fill-current"
+                            viewBox="0 0 20 20"
+                          >
+                            <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                          </svg>
+                        ))}
+                      </div>
+                      <p className="text-[13px] leading-relaxed text-[#1D1D1F] font-medium">
+                        &ldquo;{t.quote}&rdquo;
+                      </p>
+                    </div>
+
+                    <div className="mt-5 flex items-center gap-2.5 pt-3.5 border-t border-[#F5F5F7]">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[11px] font-bold text-[#0071E3]">
+                        {t.initials}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-bold text-[#1D1D1F] truncate">
+                          {t.name}
+                        </p>
+                        <p className="text-[10.5px] text-[#86868B] truncate">
+                          {t.role}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Smooth Pill Indicators */}
+            <div className="mt-3 flex flex-col items-center gap-2">
+              <div className="flex items-center justify-center gap-2">
+                {testimonials.map((t, idx) => {
+                  const active = idx === activeTestimonialIdx;
+                  return (
+                    <button
+                      key={t.name}
+                      type="button"
+                      aria-label={`Lihat ulasan ${t.name}`}
+                      onClick={() => setActiveTestimonialIdx(idx)}
+                      className={`h-2 rounded-full transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
+                        active
+                          ? "w-7 bg-[#0071E3]"
+                          : "w-2 bg-[#D2D2D7] hover:bg-[#86868B]"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[#86868B]">
+                Geser atau ketuk kartu di samping
+              </p>
+            </div>
+          </div>
+
+          {/* Desktop: 3-Column Grid */}
+          <div className="hidden md:grid gap-6 md:grid-cols-3">
             {testimonials.map((t) => (
               <div
                 key={t.name}
@@ -730,7 +852,7 @@ export default function HomePage() {
             <div className="flex flex-wrap items-center gap-3">
               <Link
                 href="/live-chat"
-                className="inline-flex items-center gap-2.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-6 py-3.5 text-[13px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all duration-200 hover:scale-[1.02]"
+                className="inline-flex items-center gap-2.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-6 py-3.5 text-[13px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all duration-300 hover:scale-[1.02]"
               >
                 <svg
                   className="h-4 w-4"
@@ -747,6 +869,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      </div>
 
       <Footer />
     </div>

@@ -12,14 +12,16 @@ export function FloatingChatButton() {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-40">
+    <div className="fixed bottom-5 right-4 sm:bottom-6 sm:right-6 z-40">
       <Link
         href="/live-chat"
-        className="group flex items-center gap-3 rounded-full bg-[#0071E3] hover:bg-[#0077ED] pl-4 pr-5 py-3 text-white shadow-[0_10px_30px_rgba(0,113,227,0.38)] transition-all duration-300 hover:scale-[1.03] active:scale-95"
+        aria-label="Live Chat Anonim"
+        title="Live Chat Anonim"
+        className="group flex h-13 w-13 sm:h-auto sm:w-auto items-center justify-center sm:justify-start gap-0 sm:gap-3 rounded-full bg-[#0071E3] hover:bg-[#0077ED] p-0 sm:pl-4 sm:pr-5 sm:py-3 text-white shadow-[0_10px_30px_rgba(0,113,227,0.38)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-95"
       >
-        <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white/15">
+        <div className="relative flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-white/15">
           <svg
-            className="h-4.5 w-4.5 text-white"
+            className="h-5 w-5 sm:h-4.5 sm:w-4.5 text-white"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -34,7 +36,7 @@ export function FloatingChatButton() {
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400 border border-[#0071E3]"></span>
           </span>
         </div>
-        <div className="text-left">
+        <div className="hidden sm:block text-left">
           <p className="text-[10px] font-medium uppercase tracking-wider text-white/80 leading-none">
             Concierge 24/7
           </p>

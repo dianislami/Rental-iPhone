@@ -432,6 +432,13 @@ html.dark .chat-bot-bubble {
   border-color: rgba(59, 158, 255, 0.32) !important;
 }
 
+/* Curtain upper layer above sticky footer in Dark Mode */
+html[data-theme="dark"] .page-curtain-layer,
+html.dark .page-curtain-layer {
+  background-color: #0b0d12 !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72) !important;
+}
+
 html[data-theme="dark"] .text-white,
 html.dark .text-white {
   color: #ffffff !important;

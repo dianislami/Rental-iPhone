@@ -48,7 +48,7 @@ body {
   color: #1d1d1f;
   font-family: var(--font-sf);
   letter-spacing: -0.022em;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 h1,
@@ -80,20 +80,48 @@ td {
   background: rgba(255, 255, 255, 0.82);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
+  transition: background-color 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .apple-card {
   background: #ffffff;
   border: 1px solid rgba(210, 210, 215, 0.55);
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.035);
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    border-color 0.28s ease;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .apple-card:hover {
   box-shadow: 0 12px 36px rgba(0, 113, 227, 0.09);
   border-color: rgba(0, 113, 227, 0.28);
+}
+
+/* Smooth Curtain Layer Above Sticky Footer */
+.page-curtain-layer {
+  position: relative;
+  z-index: 10;
+  background: #ffffff;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.09);
+  overflow-x: clip;
+}
+
+/* Hide scrollbars cleanly for horizontal touch sliders */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Global smooth interactive micro-transitions */
+button,
+a {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes promoGradientShift {

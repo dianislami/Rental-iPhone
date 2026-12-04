@@ -158,7 +158,8 @@ export default function TentangKamiPage() {
   ];
 
   return (
-    <div className="flex flex-col">
+    <div className="relative flex flex-col">
+      <div className="page-curtain-layer rounded-b-[28px] sm:rounded-b-[36px]">
       {/* 1. HERO & STATS SECTION */}
       <section className="bg-[#F5F5F7] pt-12 pb-16 sm:pt-16 sm:pb-24 border-b border-[#D2D2D7]/50">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -180,32 +181,32 @@ export default function TentangKamiPage() {
             </p>
           </div>
 
-          {/* 4 Stat Cards */}
-          <div className="mt-12 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* 4 Stat Cards (2x2 on Mobile, 4-Column on Desktop) */}
+          <div className="mt-10 sm:mt-12 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             {stats.map((s) => (
               <div
                 key={s.title}
-                className="apple-card rounded-3xl bg-white p-6"
+                className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-3xl sm:text-[34px] font-bold tracking-tight text-[#0071E3]">
+                  <div className="flex items-baseline gap-1 min-w-0">
+                    <span className="text-xl sm:text-3xl lg:text-[34px] font-bold tracking-tight text-[#0071E3] leading-tight">
                       {s.value}
                     </span>
                     {s.suffix && (
-                      <span className="text-sm font-semibold text-[#86868B]">
+                      <span className="text-[11px] sm:text-sm font-semibold text-[#86868B]">
                         {s.suffix}
                       </span>
                     )}
                   </div>
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E8F2FF] text-[#0071E3]">
+                  <span className="flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-[#E8F2FF] text-[#0071E3]">
                     {s.icon}
                   </span>
                 </div>
-                <p className="mt-2 text-[14px] font-bold text-[#1D1D1F]">
+                <p className="mt-2 text-[12.5px] sm:text-[14px] font-bold text-[#1D1D1F] leading-snug">
                   {s.title}
                 </p>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-[#6E6E73]">
+                <p className="mt-1 text-[10.5px] sm:text-[11.5px] leading-relaxed text-[#6E6E73]">
                   {s.desc}
                 </p>
               </div>
@@ -481,6 +482,7 @@ export default function TentangKamiPage() {
           </div>
         </div>
       </section>
+      </div>
 
       <Footer />
     </div>

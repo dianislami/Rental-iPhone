@@ -87,6 +87,7 @@ export function AdminKatalogTab({
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [selectedFilter, setSelectedFilter] = useState<string>("Semua Model");
   const [search, setSearch] = useState<string>("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   const filterTabs = ["Tersedia Hari Ini", "Promo Diskon"];
 
@@ -147,23 +148,24 @@ export function AdminKatalogTab({
         </div>
       </div>
 
-      {/* Title & Branch Hub Pills */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
+      {/* Title & Branch Hub Pills (Single-row compact on mobile) */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+        <h1 className="text-xl sm:text-3xl font-bold text-[#1D1D1F]">
           Katalog Perangkat
         </h1>
 
-        <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full bg-white p-1.5 border border-[#D2D2D7]/60">
+        <div className="inline-flex flex-nowrap items-center gap-1 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar rounded-full bg-white p-1 sm:p-1.5 border border-[#D2D2D7]/60 self-start lg:self-auto">
           <button
             type="button"
             onClick={() => setSelectedBranchId("all")}
-            className={`rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all cursor-pointer ${
               selectedBranchId === "all"
                 ? "bg-[#0071E3] text-white shadow-2xs"
                 : "text-[#6E6E73] hover:text-[#1D1D1F]"
             }`}
           >
-            Semua Cabang
+            <span className="sm:hidden">Semua</span>
+            <span className="hidden sm:inline">Semua Cabang</span>
           </button>
 
           {branches.map((b) => {
@@ -175,7 +177,7 @@ export function AdminKatalogTab({
                 onClick={() =>
                   setSelectedBranchId(active ? "all" : b.id)
                 }
-                className={`rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all cursor-pointer ${
                   active
                     ? "bg-[#0071E3] text-white shadow-2xs"
                     : "text-[#6E6E73] hover:text-[#1D1D1F]"
@@ -210,91 +212,146 @@ export function AdminKatalogTab({
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {filterTabs.map((tab) => {
-            const active = selectedFilter === tab;
-            return (
-              <button
-                key={tab}
-                type="button"
-                onClick={() =>
-                  setSelectedFilter(active ? "Semua Model" : tab)
-                }
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all cursor-pointer ${
-                  active
-                    ? "bg-[#0071E3] text-white shadow-xs"
-                    : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3]"
-                }`}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {filterTabs.map((tab) => {
+              const active = selectedFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() =>
+                    setSelectedFilter(active ? "Semua Model" : tab)
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 sm:px-4 py-1.5 text-[11.5px] sm:text-[12px] font-semibold transition-all cursor-pointer ${
+                    active
+                      ? "bg-[#0071E3] text-white shadow-xs"
+                      : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3]"
+                  }`}
+                >
+                  {tab}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Grid / List View Switcher */}
+          <div
+            role="group"
+            aria-label="Tampilan katalog"
+            className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] p-1 border border-[#D2D2D7]/60"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              aria-pressed={viewMode === "grid"}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer ${
+                viewMode === "grid"
+                  ? "bg-[#0071E3] text-white shadow-2xs"
+                  : "text-[#6E6E73] hover:text-[#1D1D1F]"
+              }`}
+            >
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
               >
-                {tab}
-              </button>
-            );
-          })}
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+              <span>Grid</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("list")}
+              aria-pressed={viewMode === "list"}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold transition-all cursor-pointer ${
+                viewMode === "list"
+                  ? "bg-[#0071E3] text-white shadow-2xs"
+                  : "text-[#6E6E73] hover:text-[#1D1D1F]"
+              }`}
+            >
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <line x1="8" y1="6" x2="21" y2="6" />
+                <line x1="8" y1="12" x2="21" y2="12" />
+                <line x1="8" y1="18" x2="21" y2="18" />
+                <circle cx="4" cy="6" r="1" fill="currentColor" />
+                <circle cx="4" cy="12" r="1" fill="currentColor" />
+                <circle cx="4" cy="18" r="1" fill="currentColor" />
+              </svg>
+              <span>List</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 3-Column Device Cards Grid */}
+      {/* Device Cards: 2-Column Mobile Grid (3-Col Desktop) OR Compact List View */}
       {filteredUnits.length === 0 ? (
         <div className="apple-card rounded-3xl bg-white p-12 text-center">
           <p className="text-[15px] font-bold text-[#1D1D1F]">
             Tidak ada perangkat yang cocok dengan filter
           </p>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      ) : viewMode === "list" ? (
+        <div className="space-y-2.5 sm:space-y-3">
           {filteredUnits.map((unit) => (
             <div
               key={unit.id}
-              className="apple-card flex flex-col justify-between rounded-[28px] bg-white p-5"
+              onClick={() => onSelectUnit(unit)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectUnit(unit);
+                }
+              }}
+              className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3 sm:p-4 flex items-center gap-3 sm:gap-4 cursor-pointer"
             >
-              <div>
-                {/* Top Badge & Battery */}
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  {unit.highlight_badge ? (
-                    <span className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[#0071E3] text-white">
+              <div className="flex h-16 w-16 sm:h-20 sm:w-20 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-[#F5F5F7] p-2">
+                <IphoneVisual
+                  model={unit.tipe || unit.nama_unit}
+                  colorName={unit.warna}
+                  colorHex={unit.color_hex}
+                  imageUrl={unit.image_url}
+                  variant="card"
+                  className="h-full w-full"
+                />
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="text-[13.5px] sm:text-[16px] font-bold text-[#1D1D1F] truncate">
+                    {unit.nama_unit}
+                  </h3>
+                  {unit.highlight_badge && (
+                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-bold uppercase tracking-wider bg-[#0071E3] text-white">
                       {unit.highlight_badge}
                     </span>
-                  ) : (
-                    <span />
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#1D1D1F]">
-                    <BatteryIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-                    <span>{unit.battery_health}</span>
-                  </span>
                 </div>
 
-                {/* Title & Color subtitle */}
-                <h3 className="text-[18px] font-bold text-[#1D1D1F]">
-                  {unit.nama_unit}
-                </h3>
-                <p className="text-[11.5px] text-[#86868B]">
-                  {unit.warna} • {unit.branches?.kota || "Aceh"}
+                <p className="text-[11px] sm:text-[12px] text-[#86868B] truncate">
+                  {unit.storage} • {unit.warna} • {unit.branches?.kota || "Aceh"}
                 </p>
 
-                {/* Visual */}
-                <div className="my-4 flex h-44 items-center justify-center rounded-2xl bg-[#F5F5F7] p-4">
-                  <IphoneVisual
-                    model={unit.tipe || unit.nama_unit}
-                    colorName={unit.warna}
-                    colorHex={unit.color_hex}
-                    imageUrl={unit.image_url}
-                    variant="card"
-                    className="h-full w-full"
-                  />
-                </div>
-
-                {/* Spec Chips */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-lg bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-bold text-[#1D1D1F]">
-                      {unit.storage}
-                    </span>
-                    <span className="rounded-lg bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-medium text-[#6E6E73]">
-                      {unit.tipe}
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2 py-0.5 text-[10px] font-semibold text-[#1D1D1F]">
+                    <BatteryIcon className="h-3 w-3 text-[#0071E3]" />
+                    <span>{unit.battery_health}</span>
+                  </span>
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold border ${
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
                       unit.status === "perawatan"
                         ? "bg-amber-50 text-amber-700 border-amber-200/80"
                         : unit.status === "nonaktif"
@@ -320,35 +377,166 @@ export function AdminKatalogTab({
                 </div>
               </div>
 
+              <div className="shrink-0 flex flex-col sm:flex-row sm:items-center items-end gap-2 sm:gap-4">
+                <div className="text-right">
+                  {unit.original_price_per_day &&
+                    unit.price_per_day &&
+                    unit.original_price_per_day > unit.price_per_day && (
+                      <div className="flex items-center justify-end gap-1 mb-0.5">
+                        <span className="text-[10px] sm:text-[11px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
+                          {formatRupiah(unit.original_price_per_day)}
+                        </span>
+                        {unit.discount_percent && (
+                          <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[9px] font-bold text-[#0071E3]">
+                            -{unit.discount_percent}%
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  <p className="text-[13.5px] sm:text-[16px] font-bold text-[#1D1D1F] whitespace-nowrap">
+                    {unit.price_per_day
+                      ? formatRupiah(unit.price_per_day)
+                      : "Belum Diatur"}
+                  </p>
+                  {unit.price_per_day && (
+                    <p className="text-[10px] text-[#86868B]">
+                      / {unit.display_variant_name || "hari"}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectUnit(unit);
+                  }}
+                  className="hidden sm:inline-flex rounded-full bg-[#F5F5F7] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-white transition-colors cursor-pointer"
+                >
+                  Detail →
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+          {filteredUnits.map((unit) => (
+            <div
+              key={unit.id}
+              onClick={() => onSelectUnit(unit)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectUnit(unit);
+                }
+              }}
+              className="apple-card flex flex-col justify-between rounded-2xl sm:rounded-[28px] bg-white p-3 sm:p-5 cursor-pointer"
+            >
+              <div>
+                {/* Top Badge & Battery */}
+                <div className="flex items-center justify-between gap-1.5 mb-2">
+                  {unit.highlight_badge ? (
+                    <span className="inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 text-[8.5px] sm:text-[10px] font-bold uppercase tracking-wider bg-[#0071E3] text-white truncate max-w-[62%]">
+                      {unit.highlight_badge}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-semibold text-[#1D1D1F] shrink-0">
+                    <BatteryIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3]" />
+                    <span>{unit.battery_health}</span>
+                  </span>
+                </div>
+
+                {/* Title & Color subtitle */}
+                <h3 className="text-[13.5px] sm:text-[18px] font-bold text-[#1D1D1F] leading-snug truncate">
+                  {unit.nama_unit}
+                </h3>
+                <p className="text-[10px] sm:text-[11.5px] text-[#86868B] truncate">
+                  {unit.warna} • {unit.branches?.kota || "Aceh"}
+                </p>
+
+                {/* Visual */}
+                <div className="my-2.5 sm:my-4 flex h-28 sm:h-44 items-center justify-center rounded-xl sm:rounded-2xl bg-[#F5F5F7] p-2.5 sm:p-4">
+                  <IphoneVisual
+                    model={unit.tipe || unit.nama_unit}
+                    colorName={unit.warna}
+                    colorHex={unit.color_hex}
+                    imageUrl={unit.image_url}
+                    variant="card"
+                    className="h-full w-full"
+                  />
+                </div>
+
+                {/* Spec Chips */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="rounded-md sm:rounded-lg bg-[#F5F5F7] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[9.5px] sm:text-[11px] font-bold text-[#1D1D1F]">
+                      {unit.storage}
+                    </span>
+                    <span className="hidden sm:inline-block rounded-lg bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-medium text-[#6E6E73]">
+                      {unit.tipe}
+                    </span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-0.5 text-[9px] sm:text-[10.5px] font-bold border ${
+                      unit.status === "perawatan"
+                        ? "bg-amber-50 text-amber-700 border-amber-200/80"
+                        : unit.status === "nonaktif"
+                        ? "bg-red-50 text-red-700 border-red-200/80"
+                        : "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        unit.status === "perawatan"
+                          ? "bg-amber-500"
+                          : unit.status === "nonaktif"
+                          ? "bg-red-500"
+                          : "bg-emerald-500"
+                      }`}
+                    />
+                    {unit.status === "aktif"
+                      ? "Siap"
+                      : unit.status === "perawatan"
+                      ? "Perawatan"
+                      : "Nonaktif"}
+                  </span>
+                </div>
+              </div>
+
               {/* Price & Action */}
-              <div className="mt-5 pt-3.5 border-t border-[#F5F5F7] flex items-end justify-between gap-3">
-                <div>
+              <div className="mt-3 sm:mt-5 pt-2.5 sm:pt-3.5 border-t border-[#F5F5F7] flex items-end justify-between gap-2">
+                <div className="min-w-0">
                   {unit.original_price_per_day &&
                   unit.price_per_day &&
                   unit.original_price_per_day > unit.price_per_day ? (
-                    <div className="flex items-center gap-1.5 mb-0.5">
-                      <span className="text-[11px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
+                    <div className="flex flex-wrap items-center gap-1 mb-0.5">
+                      <span className="text-[9.5px] sm:text-[11px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
                         {formatRupiah(unit.original_price_per_day)}
                       </span>
                       {unit.discount_percent && (
-                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0071E3]">
+                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-bold text-[#0071E3]">
                           -{unit.discount_percent}%
                         </span>
                       )}
                     </div>
                   ) : (
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
+                    <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
                       TARIF SEWA
                     </p>
                   )}
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-[18px] font-bold text-[#1D1D1F]">
+                  <div className="flex flex-wrap items-baseline gap-1">
+                    <span className="text-[13px] sm:text-[18px] font-bold text-[#1D1D1F] truncate">
                       {unit.price_per_day
                         ? formatRupiah(unit.price_per_day)
                         : "Belum Diatur"}
                     </span>
                     {unit.price_per_day && (
-                      <span className="text-[11px] text-[#86868B]">
+                      <span className="text-[9.5px] sm:text-[11px] text-[#86868B]">
                         / {unit.display_variant_name || "hari"}
                       </span>
                     )}
@@ -357,8 +545,11 @@ export function AdminKatalogTab({
 
                 <button
                   type="button"
-                  onClick={() => onSelectUnit(unit)}
-                  className="rounded-full bg-[#F5F5F7] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-white transition-colors"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectUnit(unit);
+                  }}
+                  className="hidden sm:inline-flex shrink-0 rounded-full bg-[#F5F5F7] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-white transition-colors cursor-pointer"
                 >
                   Detail →
                 </button>
@@ -1564,38 +1755,50 @@ export function AdminLiveChatTab({
         </div>
       </div>
 
-      {/* Mobile Slide-Over Drawer for Visitor Selection */}
-      {mobileInboxOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <button
-            type="button"
-            aria-label="Tutup daftar pengunjung"
-            onClick={() => setMobileInboxOpen(false)}
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
-          />
-          <div className="relative z-10 w-[86vw] max-w-sm h-full bg-white p-4 flex flex-col gap-3 shadow-2xl border-r border-[#D2D2D7]/70">
-            <div className="shrink-0 flex items-center justify-between pb-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[14px] font-bold text-[#1D1D1F]">
-                  Pilih Pengunjung
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                  Live
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileInboxOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] text-[#6E6E73] text-xs font-bold cursor-pointer"
-              >
-                ✕
-              </button>
+      {/* Smooth Mobile Slide-Over Drawer for Visitor Selection (Always mounted for fluid transitions) */}
+      <div
+        aria-hidden={!mobileInboxOpen}
+        className={`fixed inset-0 z-50 lg:hidden flex transition-opacity duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileInboxOpen
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none"
+        }`}
+      >
+        <button
+          type="button"
+          tabIndex={mobileInboxOpen ? 0 : -1}
+          aria-label="Tutup daftar pengunjung"
+          onClick={() => setMobileInboxOpen(false)}
+          className={`fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileInboxOpen ? "opacity-100" : "opacity-0"
+          }`}
+        />
+        <div
+          className={`relative z-10 w-[86vw] max-w-sm h-full bg-white p-4 flex flex-col gap-3 shadow-2xl border-r border-[#D2D2D7]/70 transition-transform duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+            mobileInboxOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="shrink-0 flex items-center justify-between pb-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[14px] font-bold text-[#1D1D1F]">
+                Pilih Pengunjung
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                Live
+              </span>
             </div>
-            {conversationListContent}
+            <button
+              type="button"
+              onClick={() => setMobileInboxOpen(false)}
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] text-[#6E6E73] hover:text-[#0071E3] text-xs font-bold transition-colors cursor-pointer"
+            >
+              ✕
+            </button>
           </div>
+          {conversationListContent}
         </div>
-      )}
+      </div>
 
       {/* Workspace: Full-Screen Focused Chatroom on Mobile, Equal-Height 2-Column on Desktop */}
       <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 lg:gap-5">

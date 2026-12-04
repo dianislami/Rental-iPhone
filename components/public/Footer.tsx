@@ -52,20 +52,20 @@ export function Footer() {
   }, []);
 
   return (
-    <footer className="bg-[#FFFFFF] border-t border-[#D2D2D7]/60 text-[#1D1D1F]">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-14 pb-10">
-        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4">
+    <footer className="sticky bottom-0 z-0 bg-[#FFFFFF] border-t border-[#D2D2D7]/60 text-[#1D1D1F]">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-6 pb-5 sm:pt-14 sm:pb-10">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-5 sm:gap-10 lg:grid-cols-4">
           {/* Column 1: Branches from Database */}
           <div>
-            <h3 className="text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-4">
+            <h3 className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-2 sm:mb-4">
               Cabang Resmi
             </h3>
             {branches.length === 0 ? (
-              <p className="text-[12px] text-[#86868B]">
+              <p className="text-[10.5px] sm:text-[12px] text-[#86868B]">
                 Memuat data cabang...
               </p>
             ) : (
-              <ul className="space-y-3.5 text-[12px] leading-relaxed">
+              <ul className="space-y-1 sm:space-y-2 text-[10.5px] sm:text-[12px] leading-snug sm:leading-relaxed">
                 {branches.map((b) => (
                   <li key={b.id}>
                     <Link
@@ -74,9 +74,6 @@ export function Footer() {
                     >
                       {b.nama_cabang}
                     </Link>
-                    {b.alamat && (
-                      <p className="text-[#6E6E73] line-clamp-2">{b.alamat}</p>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -85,17 +82,17 @@ export function Footer() {
 
           {/* Column 2: Device Fleet from Database */}
           <div>
-            <h3 className="text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-4">
+            <h3 className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-2 sm:mb-4">
               Pilihan Unit
             </h3>
             {fleetUnits.length === 0 ? (
-              <p className="text-[12px] text-[#86868B]">
+              <p className="text-[10.5px] sm:text-[12px] text-[#86868B]">
                 Memuat daftar unit iPhone...
               </p>
             ) : (
-              <ul className="space-y-2.5 text-[12px] text-[#6E6E73]">
-                {fleetUnits.map((u) => (
-                  <li key={u.id}>
+              <ul className="space-y-1 sm:space-y-2 text-[10.5px] sm:text-[12px] text-[#6E6E73]">
+                {fleetUnits.slice(0, 3).map((u) => (
+                  <li key={u.id} className="truncate">
                     <Link
                       href={`/katalog/${u.id}`}
                       className="hover:text-[#0071E3] transition-colors"
@@ -109,7 +106,7 @@ export function Footer() {
                     href="/katalog"
                     className="font-semibold text-[#0071E3] hover:underline"
                   >
-                    Lihat Seluruh Katalog →
+                    Lihat Katalog →
                   </Link>
                 </li>
               </ul>
@@ -118,10 +115,10 @@ export function Footer() {
 
           {/* Column 3: Terms & Protection */}
           <div>
-            <h3 className="text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-4">
+            <h3 className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-2 sm:mb-4">
               Informasi Kami
             </h3>
-            <ul className="space-y-2.5 text-[12px] text-[#6E6E73]">
+            <ul className="space-y-1 sm:space-y-2 text-[10.5px] sm:text-[12px] text-[#6E6E73]">
               <li>
                 <Link
                   href="/tentang-kami#proteksi"
@@ -151,10 +148,10 @@ export function Footer() {
 
           {/* Column 4: Concierge & Support */}
           <div>
-            <h3 className="text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-4">
+            <h3 className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-2 sm:mb-4">
               Hubungi Kami
             </h3>
-            <div className="space-y-3 text-[12px]">
+            <div className="space-y-1.5 sm:space-y-2 text-[10.5px] sm:text-[12px]">
               <div>
                 <p className="font-semibold text-[#1D1D1F]">
                   WhatsApp Admin iRent
@@ -179,7 +176,7 @@ export function Footer() {
         </div>
 
         {/* Bottom Copyright Bar */}
-        <div className="mt-12 flex flex-col items-center justify-center gap-4 border-t border-[#D2D2D7]/50 pt-6 text-[11px] text-[#86868B] sm:flex-row">
+        <div className="mt-5 sm:mt-12 flex flex-col items-center justify-center gap-2 border-t border-[#D2D2D7]/50 pt-4 sm:pt-6 text-[9.5px] sm:text-[11px] text-[#86868B] text-center sm:flex-row">
           <p>
             © 2026 iRent. Hak Cipta Dilindungi. Layanan rental iPhone resmi &amp; bergaransi.
           </p>

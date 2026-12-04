@@ -438,55 +438,55 @@ export function AdminMonthlyStatsSection({
         </div>
       </div>
 
-      {/* 4 Monthly KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* 4 Monthly KPI Cards (2x2 on Mobile, 4-Column on Desktop) */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {/* 1. Pendapatan Bulan Terpilih */}
-        <div className="apple-card rounded-3xl bg-white p-5 flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#0071E3]">
+        <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 flex flex-col justify-between space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] sm:text-[11.5px] font-bold uppercase tracking-wider text-[#0071E3] leading-tight">
               Pendapatan {formatMonthLabel(activeMonth, true)}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-              <TrendingUpIcon className="h-4 w-4" />
+            <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+              <TrendingUpIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           </div>
           <div>
-            <p className="text-2xl font-bold text-[#0071E3]">
+            <p className="text-[16px] sm:text-2xl font-bold text-[#0071E3] truncate">
               {formatRupiah(currentStats.income)}
             </p>
           </div>
         </div>
 
         {/* 2. Pengeluaran Bulan Terpilih */}
-        <div className="apple-card rounded-3xl bg-white p-5 flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-bold uppercase tracking-wider text-red-600">
+        <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 flex flex-col justify-between space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] sm:text-[11.5px] font-bold uppercase tracking-wider text-red-600 leading-tight">
               Pengeluaran {formatMonthLabel(activeMonth, true)}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-50 text-red-600">
-              <WalletIcon className="h-4 w-4" />
+            <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+              <WalletIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           </div>
           <div>
-            <p className="text-2xl font-bold text-red-600">
+            <p className="text-[16px] sm:text-2xl font-bold text-red-600 truncate">
               {formatRupiah(currentStats.expense)}
             </p>
           </div>
         </div>
 
         {/* 3. Laba Bersih Bulan Terpilih */}
-        <div className="apple-card rounded-3xl bg-white p-5 flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#1D1D1F]">
+        <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 flex flex-col justify-between space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] sm:text-[11.5px] font-bold uppercase tracking-wider text-[#1D1D1F] leading-tight">
               Laba Bersih {formatMonthLabel(activeMonth, true)}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-              <CalendarIcon className="h-4 w-4" />
+            <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+              <CalendarIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           </div>
           <div>
             <p
-              className={`text-2xl font-bold ${
+              className={`text-[16px] sm:text-2xl font-bold truncate ${
                 currentStats.netProfit < 0
                   ? "text-red-600"
                   : "text-emerald-700"
@@ -498,21 +498,21 @@ export function AdminMonthlyStatsSection({
         </div>
 
         {/* 4. Volume & Rata-rata Sewa */}
-        <div className="apple-card rounded-3xl bg-white p-5 flex flex-col justify-between space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11.5px] font-bold uppercase tracking-wider text-[#0071E3]">
+        <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 flex flex-col justify-between space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[10px] sm:text-[11.5px] font-bold uppercase tracking-wider text-[#0071E3] leading-tight">
               Transaksi {formatMonthLabel(activeMonth, true)}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-              <ReceiptIcon className="h-4 w-4" />
+            <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+              <ReceiptIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
             </span>
           </div>
           <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-[#1D1D1F]">
+            <div className="flex flex-wrap items-baseline gap-1 sm:gap-1.5">
+              <span className="text-xl sm:text-2xl font-bold text-[#1D1D1F]">
                 {currentStats.txCount}
               </span>
-              <span className="text-[12.5px] text-[#86868B]">
+              <span className="text-[10.5px] sm:text-[12.5px] text-[#86868B]">
                 sewa • {currentStats.uniqueCustomers} penyewa
               </span>
             </div>

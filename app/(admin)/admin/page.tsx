@@ -912,12 +912,25 @@ function AdminConsoleContent() {
 
   return (
     <div className="flex min-h-screen bg-[#F5F5F7] text-[#1D1D1F]">
+      {/* Mobile Sidebar Backdrop Overlay */}
+      <div
+        aria-hidden={!mobileSidebarOpen}
+        onClick={() => setMobileSidebarOpen(false)}
+        className={`fixed inset-0 z-30 lg:hidden bg-black/40 backdrop-blur-xs transition-opacity duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          mobileSidebarOpen
+            ? "opacity-100 pointer-events-auto"
+            : "opacity-0 pointer-events-none"
+        }`}
+      />
+
       {/* ======================================================
           LEFT SIDEBAR NAVIGATION (PERMANENTLY FIXED)
          ====================================================== */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 h-screen overflow-hidden bg-[#F5F5F7] border-r border-[#D2D2D7]/70 flex flex-col p-4 transition-transform duration-200 lg:translate-x-0 ${
-          mobileSidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
+        className={`fixed inset-y-0 left-0 z-40 w-64 h-screen overflow-hidden bg-[#F5F5F7] border-r border-[#D2D2D7]/70 flex flex-col p-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] lg:translate-x-0 lg:opacity-100 will-change-transform ${
+          mobileSidebarOpen
+            ? "translate-x-0 opacity-100 shadow-2xl"
+            : "-translate-x-full opacity-90"
         }`}
       >
         <div>
@@ -999,14 +1012,34 @@ function AdminConsoleContent() {
          ====================================================== */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
         {/* TOP HEADER BAR */}
-        <header className="sticky top-0 z-30 h-16 bg-white/85 backdrop-blur-xl border-b border-[#D2D2D7]/60 px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white/85 backdrop-blur-xl border-b border-[#D2D2D7]/60 px-4 sm:px-8 flex items-center justify-between gap-4 transition-colors duration-300">
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F5F7] text-[#1D1D1F]"
+              onClick={() => setMobileSidebarOpen((prev) => !prev)}
+              aria-expanded={mobileSidebarOpen}
+              aria-label="Toggle Menu Admin"
+              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] text-[#1D1D1F] transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
             >
-              ☰
+              <span className="relative flex h-3.5 w-4 flex-col items-center justify-between">
+                <span
+                  className={`block h-[1.8px] w-4 rounded-full bg-current transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-center ${
+                    mobileSidebarOpen ? "translate-y-[6px] rotate-45" : ""
+                  }`}
+                />
+                <span
+                  className={`block h-[1.8px] w-4 rounded-full bg-current transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    mobileSidebarOpen
+                      ? "opacity-0 scale-x-0"
+                      : "opacity-100 scale-x-100"
+                  }`}
+                />
+                <span
+                  className={`block h-[1.8px] w-4 rounded-full bg-current transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-center ${
+                    mobileSidebarOpen ? "-translate-y-[6px] -rotate-45" : ""
+                  }`}
+                />
+              </span>
             </button>
             {loadingData && (
               <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#0071E3] animate-pulse">
@@ -1105,65 +1138,73 @@ function AdminConsoleContent() {
                 </button>
               </div>
 
-              {/* ROW 1: 4 OPERATIONAL KPI CARDS */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>Total Cabang</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <StoreIcon className="h-4 w-4" />
+              {/* ROW 1: 4 OPERATIONAL KPI CARDS (2x2 on Mobile, 4-Column on Desktop) */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">Total Cabang</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <StoreIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {dashboardMetrics.totalBranches}
                     </span>
-                    <span className="text-[14px] text-[#86868B]">Cabang</span>
+                    <span className="text-[11.5px] sm:text-[14px] text-[#86868B]">
+                      Cabang
+                    </span>
                   </div>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>Total Unit iPhone</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <SmartphoneIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">Total Unit iPhone</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <SmartphoneIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {dashboardMetrics.totalUnits}
                     </span>
-                    <span className="text-[14px] text-[#86868B]">Unit</span>
+                    <span className="text-[11.5px] sm:text-[14px] text-[#86868B]">
+                      Unit
+                    </span>
                   </div>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>Unit Sedang Disewa</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <KeyIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">Unit Sedang Disewa</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <KeyIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#0071E3]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#0071E3]">
                       {dashboardMetrics.rentedCount}
                     </span>
-                    <span className="text-[14px] text-[#86868B]">Unit</span>
+                    <span className="text-[11.5px] sm:text-[14px] text-[#86868B]">
+                      Unit
+                    </span>
                   </div>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>Unit Tersedia</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <CheckCircleIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">Unit Tersedia</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <CheckCircleIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {dashboardMetrics.availableCount}
                     </span>
-                    <span className="text-[14px] text-[#86868B]">Unit</span>
+                    <span className="text-[11.5px] sm:text-[14px] text-[#86868B]">
+                      Unit
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1237,18 +1278,25 @@ function AdminConsoleContent() {
                 expenses={expenses}
               />
 
-              {/* ROW 3: RINGKASAN PER CABANG */}
+              {/* ROW 3: RINGKASAN PER CABANG (Horizontal Swipe on Mobile, 4-Column on Desktop) */}
               <div className="space-y-4">
-                <h2 className="text-[20px] font-bold text-[#1D1D1F]">
-                  Ringkasan Per Cabang
-                </h2>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[20px] font-bold text-[#1D1D1F]">
+                    Ringkasan Per Cabang
+                  </h2>
+                  {branches.length > 1 && (
+                    <span className="lg:hidden text-[11px] font-semibold text-[#86868B]">
+                      Geser ke samping →
+                    </span>
+                  )}
+                </div>
 
                 {branches.length === 0 ? (
                   <div className="apple-card rounded-3xl bg-white p-8 text-center text-sm text-[#86868B]">
                     Belum ada cabang terdaftar di database.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="flex lg:grid lg:grid-cols-4 gap-3.5 lg:gap-4 overflow-x-auto snap-x snap-mandatory no-scrollbar -mx-4 px-4 lg:mx-0 lg:px-0 pb-1.5">
                     {branches.map((b, idx) => {
                       const branchUnits = iphones.filter(
                         (u) => u.branch_id === b.id
@@ -1278,7 +1326,7 @@ function AdminConsoleContent() {
                       return (
                         <div
                           key={b.id}
-                          className="apple-card rounded-3xl bg-white p-5 flex flex-col justify-between space-y-4"
+                          className="apple-card shrink-0 w-[78vw] sm:w-[46vw] lg:w-auto snap-center rounded-3xl bg-white p-5 flex flex-col justify-between space-y-4"
                         >
                           <div>
                             <div className="flex items-center justify-between text-[10px] mb-2.5">
@@ -1690,41 +1738,41 @@ function AdminConsoleContent() {
 
               {/* Section 2: Selected Branch Detail Banner */}
               {selectedHubBranch && (
-                <div className="apple-card rounded-3xl bg-white p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                  <div className="space-y-3 flex-1">
-                    <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-3 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+                  <div className="space-y-2.5 sm:space-y-3 flex-1 min-w-0">
+                    <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2.5 sm:px-3 py-0.5 text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
                       • {selectedHubBranch.kota.toUpperCase()}
                     </span>
-                    <h2 className="text-2xl font-bold text-[#1D1D1F]">
+                    <h2 className="text-[17px] sm:text-2xl font-bold text-[#1D1D1F] leading-snug">
                       {selectedHubBranch.nama_cabang}
                     </h2>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1 text-[12px]">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 pt-0.5 sm:pt-1">
                       <div>
-                        <p className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase text-[#86868B]">
-                          <MapPinIcon className="h-3.5 w-3.5 text-[#0071E3]" />
+                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                          <MapPinIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3] shrink-0" />
                           <span>ALAMAT LENGKAP</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[14px] mt-0.5">
+                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug mt-0.5">
                           {selectedHubBranch.alamat ||
                             `Hub Resmi iRent ${selectedHubBranch.kota}`}
                         </p>
                       </div>
                       <div>
-                        <p className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase text-[#86868B]">
-                          <WhatsAppIcon className="h-3.5 w-3.5" />
+                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                          <WhatsAppIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                           <span>WHATSAPP ADMIN</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[14px] mt-0.5">
+                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] mt-0.5">
                           {admin.phone || "+62 821-6273-4684"}
                         </p>
                       </div>
                       <div>
-                        <p className="inline-flex items-center gap-1.5 text-[12px] font-bold uppercase text-[#86868B]">
-                          <ClockIcon className="h-3.5 w-3.5 text-[#0071E3]" />
+                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                          <ClockIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3] shrink-0" />
                           <span>JAM OPERASIONAL</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[14px] mt-0.5">
+                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] mt-0.5">
                           Setiap Hari (09:00 - 22:00 WIB)
                         </p>
                       </div>
@@ -1840,10 +1888,6 @@ function AdminConsoleContent() {
                               <td className="py-3.5 px-4">
                                 <p className="font-bold text-[#1D1D1F]">
                                   {u.nama_unit}
-                                </p>
-                                <p className="text-[10.5px] text-[#86868B]">
-                                  {u.tipe} •{" "}
-                                  {u.branches?.nama_cabang || "Cabang"}
                                 </p>
                               </td>
 
@@ -2028,12 +2072,12 @@ function AdminConsoleContent() {
                 </button>
               </div>
 
-              {/* Big Prominent Branch Filter Tabs */}
-              <div className="flex flex-wrap items-center gap-2.5">
+              {/* Branch Filter Tabs (Compact on Mobile, Prominent on Desktop) */}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
                 <button
                   type="button"
                   onClick={() => setTxBranchFilter("all")}
-                  className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-[13px] font-bold transition-all cursor-pointer border ${
+                  className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-3 text-[11.5px] sm:text-[13px] font-bold transition-all cursor-pointer border ${
                     txBranchFilter === "all"
                       ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
                       : "bg-white text-[#1D1D1F] border-[#D2D2D7]/70 hover:border-[#0071E3]/40 hover:bg-[#E8F2FF]/50"
@@ -2041,7 +2085,7 @@ function AdminConsoleContent() {
                 >
                   <span>Semua Cabang</span>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                    className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
                       txBranchFilter === "all"
                         ? "bg-white/20 text-white"
                         : "bg-[#F5F5F7] text-[#6E6E73]"
@@ -2062,7 +2106,7 @@ function AdminConsoleContent() {
                       onClick={() =>
                         setTxBranchFilter(active ? "all" : b.id)
                       }
-                      className={`inline-flex items-center gap-2 rounded-2xl px-5 py-3 text-[13px] font-bold transition-all cursor-pointer border ${
+                      className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-3 text-[11.5px] sm:text-[13px] font-bold transition-all cursor-pointer border ${
                         active
                           ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
                           : "bg-white text-[#1D1D1F] border-[#D2D2D7]/70 hover:border-[#0071E3]/40 hover:bg-[#E8F2FF]/50"
@@ -2070,7 +2114,7 @@ function AdminConsoleContent() {
                     >
                       <span>{b.nama_cabang || b.kota}</span>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                        className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
                           active
                             ? "bg-white/20 text-white"
                             : "bg-[#F5F5F7] text-[#6E6E73]"
@@ -2083,37 +2127,37 @@ function AdminConsoleContent() {
                 })}
               </div>
 
-              {/* 4 KPI Cards for Transaksi */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>Unit Sedang Disewa</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <KeyIcon className="h-4 w-4" />
+              {/* 4 KPI Cards for Transaksi (2x2 on Mobile, 4-Column on Desktop) */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">Unit Sedang Disewa</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <KeyIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {
                         filteredRentals.filter(
                           (r) => r.status_sewa === "sedang_disewa"
                         ).length
                       }
                     </span>
-                    <span className="text-[12.5px] text-[#86868B]">
+                    <span className="text-[11px] sm:text-[12.5px] text-[#86868B]">
                       Unit Aktif
                     </span>
                   </div>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>PENDAPATAN CABANG</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <TrendingUpIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">PENDAPATAN CABANG</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <TrendingUpIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <p className="mt-3 text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
+                  <p className="mt-2.5 sm:mt-3 text-[17px] sm:text-2xl lg:text-3xl font-bold text-[#1D1D1F] truncate">
                     {formatRupiah(
                       filteredRentals
                         .filter((r) => r.status_sewa !== "dibatalkan")
@@ -2122,32 +2166,32 @@ function AdminConsoleContent() {
                   </p>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>JUMLAH TRANSAKSI</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <ReceiptIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">JUMLAH TRANSAKSI</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <ReceiptIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {filteredRentals.length}
                     </span>
-                    <span className="text-[12.5px] text-[#86868B]">
+                    <span className="text-[11px] sm:text-[12.5px] text-[#86868B]">
                       Siklus Sewa
                     </span>
                   </div>
                 </div>
 
-                <div className="apple-card rounded-3xl bg-white p-5">
-                  <div className="flex items-center justify-between text-[14px] font-bold uppercase text-[#0071E3]">
-                    <span>UNIT TERSEDIA</span>
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                      <CheckCircleIcon className="h-4 w-4" />
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] sm:text-[14px] font-bold uppercase text-[#0071E3]">
+                    <span className="leading-tight">UNIT TERSEDIA</span>
+                    <span className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                      <CheckCircleIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     </span>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-bold text-[#1D1D1F]">
+                  <div className="mt-2.5 sm:mt-3 flex items-baseline gap-1 sm:gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
                       {
                         iphones.filter(
                           (u) =>
@@ -2158,7 +2202,7 @@ function AdminConsoleContent() {
                         ).length
                       }
                     </span>
-                    <span className="text-[12.5px] text-[#86868B]">
+                    <span className="text-[11px] sm:text-[12.5px] text-[#86868B]">
                       Siap Disewa
                     </span>
                   </div>
@@ -2389,36 +2433,38 @@ function AdminConsoleContent() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-3 py-1 text-[10.5px] font-semibold text-[#0071E3]">
-                      <span className="h-2 w-2 rounded-full bg-[#0071E3]" />
+                  <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full pb-0.5">
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] px-2 sm:px-3 py-0.5 sm:py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#0071E3]">
+                      <span className="h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-[#0071E3]" />
                       Sedang Berjalan
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-3 py-1 text-[10.5px] font-semibold text-[#6E6E73]">
-                      <span className="h-2 w-2 rounded-full bg-[#86868B]" />
-                      Reservasi Datang
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2 sm:px-3 py-0.5 sm:py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#6E6E73]">
+                      <span className="h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-[#86868B]" />
+                      Reservasi
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setTimelineStartOffset((o) => o - 7)}
-                      className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2.5 py-1 text-xs font-bold"
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTimelineStartOffset(0)}
-                      className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2.5 py-1 text-[11px] font-semibold"
-                    >
-                      Hari Ini
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTimelineStartOffset((o) => o + 7)}
-                      className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2.5 py-1 text-xs font-bold"
-                    >
-                      →
-                    </button>
+                    <div className="shrink-0 inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setTimelineStartOffset((o) => o - 7)}
+                        className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-xs font-bold cursor-pointer"
+                      >
+                        ←
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTimelineStartOffset(0)}
+                        className="whitespace-nowrap rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-semibold cursor-pointer"
+                      >
+                        Hari Ini
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTimelineStartOffset((o) => o + 7)}
+                        className="rounded-lg bg-[#F5F5F7] hover:bg-[#E8F2FF] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10.5px] sm:text-xs font-bold cursor-pointer"
+                      >
+                        →
+                      </button>
+                    </div>
                   </div>
                 </div>
 

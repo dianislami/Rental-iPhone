@@ -46,6 +46,8 @@ export function ScrollAnimator() {
       targets.forEach((el) => {
         if (observedElements.has(el)) return;
         if (el.classList.contains("animate-pulse")) return;
+        if (el.hasAttribute("data-no-reveal") || el.closest("[data-no-reveal]"))
+          return;
         if (typeof el.animate !== "function") return;
 
         observedElements.add(el);
@@ -57,7 +59,7 @@ export function ScrollAnimator() {
           const siblings = Array.from(parent.children);
           const index = siblings.indexOf(el);
           if (index >= 0) {
-            staggerMs = (index % 4) * 75;
+            staggerMs = (index % 4) * 65;
           }
         }
 
@@ -65,7 +67,7 @@ export function ScrollAnimator() {
           [
             {
               opacity: 0,
-              transform: "translate3d(0, 26px, 0) scale(0.985)",
+              transform: "translate3d(0, 18px, 0) scale(0.99)",
             },
             {
               opacity: 1,
@@ -73,10 +75,10 @@ export function ScrollAnimator() {
             },
           ],
           {
-            duration: 660,
+            duration: 720,
             delay: staggerMs,
-            easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-            fill: "both",
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "backwards",
           }
         );
 

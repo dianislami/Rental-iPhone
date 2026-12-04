@@ -240,26 +240,28 @@ function CatalogContent() {
   ]);
 
   return (
-    <div className="flex flex-col">
+    <div className="relative flex flex-col">
+      <div className="page-curtain-layer rounded-b-[28px] sm:rounded-b-[36px]">
       {/* TOP HEADER & SEARCH SECTION */}
       <section className="bg-white pt-8 pb-12 border-b border-[#D2D2D7]/50">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          {/* Branch Hub Selector Pill Bar (Directly from database branches) */}
-          <div className="flex justify-center mb-10">
-            <div className="inline-flex flex-wrap items-center justify-center gap-1.5 rounded-full bg-[#F5F5F7] p-1.5 border border-[#D2D2D7]/60">
+          {/* Branch Hub Selector Pill Bar (Single-row compact on mobile) */}
+          <div className="flex justify-center mb-8 sm:mb-10">
+            <div className="inline-flex flex-nowrap items-center gap-1 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar rounded-full bg-[#F5F5F7] p-1 sm:p-1.5 border border-[#D2D2D7]/60">
               <button
                 type="button"
                 onClick={() => {
                   setSelectedKota("Semua");
                   setSelectedBranchId("");
                 }}
-                className={`inline-flex items-center rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all duration-200 ${
+                className={`shrink-0 whitespace-nowrap inline-flex items-center rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all duration-300 cursor-pointer ${
                   selectedKota === "Semua" && !selectedBranchId
                     ? "bg-[#0071E3] text-white shadow-xs"
                     : "text-[#6E6E73] hover:text-[#1D1D1F]"
                 }`}
               >
-                Semua Cabang
+                <span className="sm:hidden">Semua</span>
+                <span className="hidden sm:inline">Semua Cabang</span>
               </button>
 
               {branches.map((branch) => {
@@ -280,7 +282,7 @@ function CatalogContent() {
                         setSelectedBranchId(branch.id);
                       }
                     }}
-                    className={`inline-flex items-center rounded-full px-4 py-1.5 text-[12px] font-semibold transition-all duration-200 ${
+                    className={`shrink-0 whitespace-nowrap inline-flex items-center rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all duration-300 cursor-pointer ${
                       active
                         ? "bg-[#0071E3] text-white shadow-xs"
                         : "text-[#6E6E73] hover:text-[#1D1D1F]"
@@ -674,6 +676,7 @@ function CatalogContent() {
           </div>
         </div>
       </section>
+      </div>
 
       <Footer />
     </div>
