@@ -523,6 +523,290 @@ html.dark .page-curtain-layer {
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72) !important;
 }
 
+/* =========================================================
+   APPLE PRO TITANIUM STUDIO HERO SECTION (LIGHT & DARK MODE)
+   - Light Mode: Studio white canvas with animated soft-blue
+     aurora & white bottom fade into white sections below.
+   - Dark Mode: Studio obsidian canvas with animated sapphire
+     aurora & obsidian bottom fade into #090a0e below.
+   ========================================================= */
+@keyframes heroStudioDrift {
+  0% {
+    transform: translate3d(-2%, -1%, 0) scale(1) rotate(-1deg);
+    opacity: 0.88;
+  }
+  33% {
+    transform: translate3d(2.5%, 1.5%, 0) scale(1.05) rotate(0.8deg);
+    opacity: 1;
+  }
+  66% {
+    transform: translate3d(1%, -2%, 0) scale(1.03) rotate(-0.6deg);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(-2%, -1%, 0) scale(1) rotate(-1deg);
+    opacity: 0.88;
+  }
+}
+
+/* ---------- LIGHT MODE HERO (Latar Putih, Aurora Biru & Fill "iPhone" Sama Persis seperti Dark Mode, Border Rim Lebih Kontras) ---------- */
+:root {
+  --hero-m0: #163b70;
+  --hero-m1: #22559c;
+  --hero-m2: #3577c9;
+  --hero-m3: #5ca0eb;
+  --hero-m4: #8ec5ff;
+  --hero-m5: #bce0ff;
+  --hero-m6: #88c0fa;
+  --hero-m7: #4d91e0;
+  --hero-m8: #2866b8;
+  --hero-m9: #174382;
+  --hero-m10: #0f2c59;
+  --hero-m11: #0b1f40;
+  /* Border rim lebih tegas & kontras di latar putih */
+  --hero-rim0: rgba(11, 35, 78, 0.92);
+  --hero-rim1: rgba(20, 66, 142, 0.88);
+  --hero-rim2: rgba(14, 52, 118, 0.85);
+  --hero-rim3: rgba(18, 60, 132, 0.88);
+  --hero-rim4: rgba(8, 28, 64, 0.95);
+}
+
+.hero-apple-stage {
+  position: relative;
+  background-color: #ffffff !important;
+  background-image: none !important;
+  color: #1d1d1f !important;
+}
+
+/* Aurora biru SAMA PERSIS dengan Dark Mode */
+.hero-apple-aurora {
+  background-image:
+    radial-gradient(
+      ellipse 62% 46% at 52% 38%,
+      rgba(36, 118, 228, 0.34) 0%,
+      rgba(14, 62, 136, 0.16) 46%,
+      transparent 76%
+    ),
+    radial-gradient(
+      ellipse 46% 36% at 82% 24%,
+      rgba(18, 128, 255, 0.44) 0%,
+      rgba(0, 74, 173, 0.16) 45%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 42% 34% at 18% 58%,
+      rgba(16, 94, 198, 0.3) 0%,
+      rgba(7, 42, 98, 0.12) 48%,
+      transparent 74%
+    ),
+    linear-gradient(
+      146deg,
+      transparent 16%,
+      rgba(22, 112, 228, 0.15) 38%,
+      rgba(68, 158, 255, 0.24) 50%,
+      rgba(14, 82, 184, 0.14) 62%,
+      transparent 80%
+    );
+  filter: blur(26px);
+  animation: heroStudioDrift 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Smooth mask so colored hero glow NEVER reaches the bottom edge (zero cutoff seam!) */
+.hero-apple-glow-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 54%,
+    rgba(0, 0, 0, 0.45) 72%,
+    transparent 90%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    black 54%,
+    rgba(0, 0, 0, 0.45) 72%,
+    transparent 90%
+  );
+}
+
+/* Ultra-smooth eased 100% -> 0% white scrim fade (zero hard edge, zero solid block, zero cut-off seam) */
+.hero-apple-floor-fade {
+  background: linear-gradient(
+    to top,
+    #ffffff 0%,
+    rgba(255, 255, 255, 0.98) 8%,
+    rgba(255, 255, 255, 0.9) 18%,
+    rgba(255, 255, 255, 0.76) 30%,
+    rgba(255, 255, 255, 0.58) 44%,
+    rgba(255, 255, 255, 0.38) 58%,
+    rgba(255, 255, 255, 0.21) 72%,
+    rgba(255, 255, 255, 0.09) 84%,
+    rgba(255, 255, 255, 0.02) 94%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+.hero-wordmark-svg {
+  filter: drop-shadow(0 12px 26px rgba(10, 42, 102, 0.28));
+}
+
+.hero-phone-img {
+  filter: drop-shadow(0 20px 38px rgba(12, 34, 76, 0.24));
+}
+
+/* Brushed metallic steel-grey gradient for "Rent Your Favorite" */
+.hero-apple-stage .hero-eyebrow {
+  background-image: linear-gradient(
+    180deg,
+    #252a34 0%,
+    #5f6876 28%,
+    #959fae 48%,
+    #4c5462 72%,
+    #1c2028 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 1px 1px rgba(255, 255, 255, 0.45));
+}
+
+.hero-apple-stage .hero-desc {
+  color: #484c56 !important;
+}
+
+.hero-apple-stage .hero-cta-primary {
+  background-color: #0071e3 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.hero-apple-stage .hero-cta-primary:hover {
+  background-color: #0077ed !important;
+}
+
+.hero-apple-stage .hero-cta-secondary {
+  background-color: rgba(255, 255, 255, 0.84) !important;
+  border: 1px solid rgba(29, 29, 31, 0.16) !important;
+  color: #1d1d1f !important;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.05);
+}
+
+.hero-apple-stage .hero-cta-secondary:hover {
+  background-color: #e8f2ff !important;
+  border-color: rgba(0, 113, 227, 0.38) !important;
+  color: #0071e3 !important;
+}
+
+/* ---------- DARK MODE HERO (Latar Obsidian & Border Rim Terang) ---------- */
+html[data-theme="dark"],
+html.dark {
+  --hero-rim0: rgba(214, 236, 255, 0.88);
+  --hero-rim1: rgba(154, 206, 255, 0.72);
+  --hero-rim2: rgba(88, 158, 240, 0.48);
+  --hero-rim3: rgba(116, 182, 252, 0.56);
+  --hero-rim4: rgba(176, 218, 255, 0.76);
+}
+
+html[data-theme="dark"] .hero-apple-stage,
+html.dark .hero-apple-stage {
+  background-color: #090a0e !important;
+  background-image: linear-gradient(
+    to bottom,
+    #04060b 0%,
+    #060911 52%,
+    #090a0e 82%,
+    #090a0e 100%
+  ) !important;
+  color: #f5f5f7 !important;
+}
+
+/* Ultra-smooth eased 100% -> 0% obsidian scrim fade (zero hard edge, zero solid block, zero cut-off seam) */
+html[data-theme="dark"] .hero-apple-floor-fade,
+html.dark .hero-apple-floor-fade {
+  background: linear-gradient(
+    to top,
+    #090a0e 0%,
+    rgba(9, 10, 14, 0.98) 8%,
+    rgba(9, 10, 14, 0.9) 18%,
+    rgba(9, 10, 14, 0.76) 30%,
+    rgba(9, 10, 14, 0.58) 44%,
+    rgba(9, 10, 14, 0.38) 58%,
+    rgba(9, 10, 14, 0.21) 72%,
+    rgba(9, 10, 14, 0.09) 84%,
+    rgba(9, 10, 14, 0.02) 94%,
+    rgba(9, 10, 14, 0) 100%
+  );
+}
+
+html[data-theme="dark"] .hero-wordmark-svg,
+html.dark .hero-wordmark-svg {
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.65));
+}
+
+html[data-theme="dark"] .hero-phone-img,
+html.dark .hero-phone-img {
+  filter: drop-shadow(0 24px 48px rgba(0, 0, 0, 0.65));
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-eyebrow,
+html.dark .hero-apple-stage .hero-eyebrow {
+  background-image: linear-gradient(
+    180deg,
+    #8c96a6 0%,
+    #dce3ee 28%,
+    #ffffff 46%,
+    #9ca6b6 72%,
+    #667080 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.45));
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-desc,
+html.dark .hero-apple-stage .hero-desc {
+  color: rgba(196, 206, 222, 0.82) !important;
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-cta-primary,
+html.dark .hero-apple-stage .hero-cta-primary {
+  background-color: #0a84ff !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-cta-primary:hover,
+html.dark .hero-apple-stage .hero-cta-primary:hover {
+  background-color: #2997ff !important;
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-cta-secondary,
+html.dark .hero-apple-stage .hero-cta-secondary {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #f5f5f7 !important;
+  box-shadow: none;
+}
+
+html[data-theme="dark"] .hero-apple-stage .hero-cta-secondary:hover,
+html.dark .hero-apple-stage .hero-cta-secondary:hover {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(155, 204, 255, 0.42) !important;
+  color: #ffffff !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-apple-aurora {
+    animation: none !important;
+  }
+}
+
 html[data-theme="dark"] .text-white,
 html.dark .text-white {
   color: #ffffff !important;

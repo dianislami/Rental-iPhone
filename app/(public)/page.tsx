@@ -243,83 +243,254 @@ export default function HomePage() {
   return (
     <div className="relative flex flex-col">
       <div className="page-curtain-layer rounded-b-[28px] sm:rounded-b-[36px]">
-      {/* 1. HERO SECTION */}
-      <section className="relative overflow-hidden bg-[#F5F5F7] pt-10 pb-16 sm:pt-14 sm:pb-24 border-b border-[#D2D2D7]/50">
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-            {/* Left Copy */}
-            <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white border border-[#D2D2D7]/80 px-3.5 py-1.5 shadow-2xs">
-                <span className="h-2 w-2 rounded-full bg-[#0071E3]"></span>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#0071E3]">
-                  RENTAL IPHONE RESMI &amp; BERGARANSI
-                </span>
-              </div>
+      {/* 1. HERO SECTION — APPLE PRO METALLIC TITANIUM STAGE */}
+      <section className="hero-apple-stage relative overflow-hidden pt-10 sm:pt-14 lg:pt-16 pb-0">
+        {/* Animated Studio Aurora Glow (Masked cleanly before hero bottom so zero color bleeds into floor fade) */}
+        <div
+          aria-hidden="true"
+          className="hero-apple-glow-mask pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        >
+          <div className="hero-apple-aurora absolute -inset-x-16 -top-12 bottom-6" />
+        </div>
 
-              <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-bold tracking-tight text-[#1D1D1F] leading-[1.06]">
-                Rent Your Favorite{" "}
-                <span className="text-[#0071E3]">iPhone.</span>
-              </h1>
+        <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          {/* Top Eyebrow + Giant Brushed Steel & Glass "iPhone" Wordmark (Behind Phones) */}
+          <div className="relative z-10 flex flex-col items-center text-center select-none">
+            <p className="hero-eyebrow text-[14px] sm:text-[19px] lg:text-[23px] font-normal tracking-[0.028em] leading-none mb-1.5 sm:mb-2">
+              Rent Your Favorite
+            </p>
 
-              <p className="max-w-lg text-[15px] sm:text-[16px] leading-relaxed text-[#6E6E73]">
-                Sewa iPhone untuk berbagai kebutuhan, mulai dari membuat konten, liburan, hingga acara spesial. Setiap unit dilengkapi informasi kondisi dan harga yang jelas, serta tersedia
-                {branches.length > 0
-                  ? ` di ${branches.length} cabang kami.`
-                  : " di seluruh cabang resmi kami."}
+            {/* Accessible H1 for SEO while rendering metallic brushed-steel & glass SVG wordmark */}
+            <h1 className="sr-only">Rent Your Favorite iPhone</h1>
+
+            <div
+              aria-hidden="true"
+              className="w-full max-w-[360px] sm:max-w-[660px] lg:max-w-[940px] mx-auto"
+            >
+              <svg
+                viewBox="0 0 940 250"
+                className="hero-wordmark-svg w-full h-auto overflow-visible"
+                role="presentation"
+              >
+                <defs>
+                  {/* Ultra-Smooth 12-Stop Anodized Metallic Sapphire Blue + Glass Fill (Adapts Light & Dark Mode) */}
+                  <linearGradient
+                    id="iphoneProMetalFill"
+                    x1="28%"
+                    y1="0%"
+                    x2="72%"
+                    y2="100%"
+                  >
+                    <stop offset="0%" style={{ stopColor: "var(--hero-m0)" }} />
+                    <stop offset="10%" style={{ stopColor: "var(--hero-m1)" }} />
+                    <stop offset="20%" style={{ stopColor: "var(--hero-m2)" }} />
+                    <stop offset="30%" style={{ stopColor: "var(--hero-m3)" }} />
+                    <stop offset="39%" style={{ stopColor: "var(--hero-m4)" }} />
+                    <stop offset="46%" style={{ stopColor: "var(--hero-m5)" }} />
+                    <stop offset="53%" style={{ stopColor: "var(--hero-m6)" }} />
+                    <stop offset="62%" style={{ stopColor: "var(--hero-m7)" }} />
+                    <stop offset="72%" style={{ stopColor: "var(--hero-m8)" }} />
+                    <stop offset="82%" style={{ stopColor: "var(--hero-m9)" }} />
+                    <stop offset="91%" style={{ stopColor: "var(--hero-m10)" }} />
+                    <stop offset="100%" style={{ stopColor: "var(--hero-m11)" }} />
+                  </linearGradient>
+
+                  {/* Silky Diagonal Liquid-Glass Specular Glint Overlay */}
+                  <linearGradient
+                    id="iphoneProGlassSheen"
+                    x1="0%"
+                    y1="0%"
+                    x2="100%"
+                    y2="86%"
+                  >
+                    <stop offset="0%" stopColor="rgba(195, 228, 255, 0.16)" />
+                    <stop offset="22%" stopColor="rgba(140, 200, 255, 0.05)" />
+                    <stop offset="42%" stopColor="rgba(225, 242, 255, 0.24)" />
+                    <stop offset="56%" stopColor="rgba(130, 194, 255, 0.08)" />
+                    <stop offset="76%" stopColor="rgba(96, 174, 255, 0.12)" />
+                    <stop offset="100%" stopColor="rgba(40, 118, 224, 0.0)" />
+                  </linearGradient>
+
+                  {/* Smooth Anodized Blue-Chrome Bevel Rim Stroke */}
+                  <linearGradient
+                    id="iphoneProMetalRim"
+                    x1="0%"
+                    y1="0%"
+                    x2="0%"
+                    y2="100%"
+                  >
+                    <stop offset="0%" style={{ stopColor: "var(--hero-rim0)" }} />
+                    <stop offset="25%" style={{ stopColor: "var(--hero-rim1)" }} />
+                    <stop offset="50%" style={{ stopColor: "var(--hero-rim2)" }} />
+                    <stop offset="75%" style={{ stopColor: "var(--hero-rim3)" }} />
+                    <stop offset="100%" style={{ stopColor: "var(--hero-rim4)" }} />
+                  </linearGradient>
+                </defs>
+
+                {/* Base Machined Brushed Steel Layer */}
+                <text
+                  x="470"
+                  y="214"
+                  textAnchor="middle"
+                  fill="url(#iphoneProMetalFill)"
+                  stroke="url(#iphoneProMetalRim)"
+                  strokeWidth="1.9"
+                  paintOrder="stroke fill"
+                  style={{
+                    fontFamily:
+                      '"SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif',
+                    fontSize: "272px",
+                    fontWeight: 700,
+                    letterSpacing: "-0.028em",
+                  }}
+                >
+                  iPhone
+                </text>
+
+                {/* Overlaid Frosted Glass Specular Glare Pass */}
+                <text
+                  x="470"
+                  y="214"
+                  textAnchor="middle"
+                  fill="url(#iphoneProGlassSheen)"
+                  style={{
+                    fontFamily:
+                      '"SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif',
+                    fontSize: "272px",
+                    fontWeight: 700,
+                    letterSpacing: "-0.028em",
+                  }}
+                >
+                  iPhone
+                </text>
+              </svg>
+            </div>
+          </div>
+
+          {/* Foreground Layer: Left Copy + Center Uncropped Flush-Bottom Phones + Right Pill CTAs */}
+          <div className="relative z-20 -mt-[9.5%] sm:-mt-[8.5%] lg:-mt-[8%] grid grid-cols-1 lg:grid-cols-[1fr_minmax(440px,590px)_1fr] items-end gap-4 xl:gap-8">
+            {/* Desktop Left Copy */}
+            <div className="hidden lg:block pb-24 xl:pb-28">
+              <p className="hero-desc max-w-[248px] text-[13px] xl:text-[13.5px] leading-[1.68] font-normal">
+                Sewa iPhone untuk berbagai kebutuhan, mulai dari media kreatif, dokumentasi, konten, liburan, hingga berbagai acara spesial.
               </p>
+            </div>
 
-              {/* CTA Buttons */}
-              <div className="flex flex-wrap items-center gap-3.5 pt-1">
-                <Link
-                  href="/katalog"
-                  className="inline-flex items-center justify-center rounded-full bg-[#0071E3] hover:bg-[#0077ED] active:bg-[#0068D1] px-6 py-3 text-[13px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all duration-200 hover:scale-[1.02]"
-                >
+            {/* Center 4-iPhone Hero Image (100% Uncropped, Flush to Bottom of Hero Div) */}
+            <div className="relative flex justify-center items-end w-full">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/ip_hero.png"
+                alt="Koleksi iPhone iRent — Blue Titanium, Deep Purple, Space Black, dan Silver"
+                className="hero-phone-img block w-full max-w-[460px] sm:max-w-[560px] lg:max-w-none h-auto object-contain select-none pointer-events-none"
+              />
+            </div>
+
+            {/* Desktop Right Pill + Circular Arrow CTA Stack */}
+            <div className="hidden lg:flex flex-col items-end gap-3 pb-24 xl:pb-28">
+              <Link
+                href="/katalog"
+                className="group inline-flex items-center gap-2 focus:outline-none"
+              >
+                <span className="hero-cta-primary inline-flex min-w-[168px] items-center justify-center rounded-full px-5 py-2.5 text-[12.5px] font-semibold transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]">
                   Jelajahi Katalog
-                </Link>
-                <a
-                  href="#cabang"
-                  className="inline-flex items-center justify-center rounded-full bg-white hover:bg-[#E8F2FF] border border-[#D2D2D7]/80 hover:border-[#0071E3]/30 px-6 py-3 text-[13px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-all duration-200"
-                >
+                </span>
+                <span className="hero-cta-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
+                  <svg
+                    className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.1}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M7 17L17 7M17 7H8M17 7v9"
+                    />
+                  </svg>
+                </span>
+              </Link>
+
+              <a
+                href="#cabang"
+                className="group inline-flex items-center gap-2 focus:outline-none"
+              >
+                <span className="hero-cta-secondary inline-flex min-w-[168px] items-center justify-center rounded-full px-5 py-2.5 text-[12.5px] font-semibold transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]">
                   Cek Lokasi Cabang
-                </a>
-              </div>
-
-              {/* Micro Trust Badges */}
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-3 text-[12px] font-medium text-[#6E6E73]">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#E8F2FF] text-[#0071E3]">
-                    <ShieldCheckIcon className="h-3.5 w-3.5" />
-                  </span>
-                  Garansi Unit Original
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#E8F2FF] text-[#0071E3]">
-                    <CheckCircleIcon className="h-3.5 w-3.5" />
-                  </span>
-                  Verifikasi Mudah &amp; Cepat
+                <span className="hero-cta-secondary flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
+                  <svg
+                    className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.1}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M7 17L17 7M17 7H8M17 7v9"
+                    />
+                  </svg>
                 </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#E8F2FF] text-[#0071E3]">
-                    <MapPinIcon className="h-3.5 w-3.5" />
-                  </span>
-                  {branches.length > 0
-                    ? `${branches.length} Cabang Resmi`
-                    : "Cabang Resmi Terintegrasi"}
-                </span>
-              </div>
+              </a>
             </div>
+          </div>
+        </div>
 
-            {/* Right Studio Visual Frame */}
-            <div className="lg:col-span-6">
-              <div className="rounded-[32px] bg-white p-3.5 sm:p-5 shadow-[0_20px_60px_rgba(0,0,0,0.06)] border border-[#D2D2D7]/60">
-                <div className="relative rounded-[24px] bg-gradient-to-b from-[#F5F5F7] to-[#EBEBF0] px-6 py-8 sm:py-10 flex items-center justify-center overflow-hidden">
-                  <IphoneVisual
-                    variant="hero"
-                    className="w-full h-[320px] sm:h-[360px]"
-                  />
-                </div>
-              </div>
-            </div>
+        {/* Seamless Bottom Studio Shadow Fade (Eased 100% -> 0% scrim, extends -1px bottom so zero subpixel edge shows) */}
+        <div
+          aria-hidden="true"
+          className="hero-apple-floor-fade pointer-events-none absolute inset-x-0 -bottom-px z-20 h-48 sm:h-52 lg:h-32"
+        />
+
+        {/* Mobile & Tablet Overlaid Copy + Compact CTA Bar (Over bottom studio fade, keeping image flush bottom) */}
+        <div className="lg:hidden absolute inset-x-0 bottom-4 sm:bottom-6 z-30 px-4">
+          <p className="hero-desc mx-auto max-w-[330px] sm:max-w-[440px] text-center text-[11px] sm:text-[12.5px] leading-snug mb-3">
+            Sewa iPhone original untuk konten, liburan, hingga acara spesial di{" "}
+            {branches.length > 0 ? `${branches.length} cabang resmi` : "4 cabang resmi"}{" "}
+            dengan info kondisi &amp; harga yang jelas.
+          </p>
+          <div className="flex items-center justify-center gap-2 sm:gap-3">
+            <Link
+              href="/katalog"
+              className="hero-cta-primary inline-flex items-center justify-center gap-1.5 rounded-full px-4 sm:px-5 py-2 sm:py-2.5 text-[11.5px] sm:text-[12.5px] font-semibold transition-all duration-300 active:scale-95"
+            >
+              <span>Jelajahi Katalog</span>
+              <svg
+                className="h-3.5 w-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7 17L17 7M17 7H8M17 7v9"
+                />
+              </svg>
+            </Link>
+            <a
+              href="#cabang"
+              className="hero-cta-secondary inline-flex items-center justify-center gap-1.5 rounded-full px-4 sm:px-5 py-2 sm:py-2.5 text-[11.5px] sm:text-[12.5px] font-semibold transition-all duration-300 active:scale-95"
+            >
+              <span>Lokasi Cabang</span>
+              <svg
+                className="h-3.5 w-3.5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7 17L17 7M17 7H8M17 7v9"
+                />
+              </svg>
+            </a>
           </div>
         </div>
       </section>
