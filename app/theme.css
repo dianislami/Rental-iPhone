@@ -28,15 +28,85 @@ html.dark body {
   color: #f5f5f7 !important;
 }
 
-/* Smooth transition when switching theme */
+/* Smooth transition when switching theme (keep .apple-card & aside transform transitions intact) */
 body,
 header,
 section,
 footer,
-aside,
-main,
-.apple-card {
+main {
   transition: background-color 0.22s ease, border-color 0.22s ease, color 0.18s ease;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* =========================================================
+   APPLE-BLUE PROMO SURFACES (LIGHT & DARK MODE)
+   - .apple-promo-gradient (varian harga): statis, bersih & lembut
+   - .apple-card-promo (card katalog depan): bergerak pelan,
+     smooth, melengkung/organik (multi-orb mesh flow, non-linear)
+   Defined in standalone theme.css so Turbopack always emits it.
+   ========================================================= */
+@keyframes promoMeshFlow {
+  0% {
+    background-position: 92% 88%, 12% 16%, 76% 18%, 35% 58%;
+  }
+  20% {
+    background-position: 42% 94%, 68% 10%, 90% 62%, 18% 32%;
+  }
+  40% {
+    background-position: 8% 58%, 92% 48%, 52% 92%, 62% 18%;
+  }
+  60% {
+    background-position: 22% 12%, 58% 90%, 10% 66%, 84% 52%;
+  }
+  80% {
+    background-position: 74% 16%, 14% 72%, 28% 14%, 52% 84%;
+  }
+  100% {
+    background-position: 92% 88%, 12% 16%, 76% 18%, 35% 58%;
+  }
+}
+
+/* Varian Harga: Statis (tanpa animasi bergerak) */
+.apple-promo-gradient {
+  background-color: #f4f9ff !important;
+  background-image:
+    radial-gradient(ellipse 85% 75% at 12% 10%, rgba(138, 198, 255, 0.56) 0%, transparent 65%),
+    radial-gradient(ellipse 80% 70% at 92% 90%, rgba(178, 218, 255, 0.62) 0%, transparent 62%),
+    linear-gradient(135deg, #f8fbff 0%, #e4f1ff 55%, #d6ebff 100%) !important;
+  background-size: 100% 100% !important;
+  background-position: center !important;
+  animation: none !important;
+}
+
+/* Card Katalog Promo: Gerak pelan, melengkung/organik (mesh aurora) */
+.apple-card-promo {
+  background-color: #f4f9ff !important;
+  background-image:
+    radial-gradient(ellipse 46% 42% at 50% 50%, rgba(88, 172, 255, 0.58) 0%, rgba(145, 203, 255, 0.24) 48%, transparent 72%),
+    radial-gradient(ellipse 50% 44% at 50% 50%, rgba(126, 195, 255, 0.56) 0%, rgba(186, 224, 255, 0.22) 50%, transparent 74%),
+    radial-gradient(ellipse 42% 38% at 50% 50%, rgba(0, 113, 227, 0.28) 0%, rgba(56, 152, 255, 0.12) 46%, transparent 70%),
+    radial-gradient(ellipse 44% 40% at 50% 50%, rgba(255, 255, 255, 0.88) 0%, rgba(244, 249, 255, 0.35) 48%, transparent 72%) !important;
+  background-size: 200% 200%, 200% 200%, 200% 200%, 200% 200% !important;
+  background-repeat: no-repeat !important;
+  animation: promoMeshFlow 14s ease-in-out infinite !important;
+  border: 1px solid rgba(0, 113, 227, 0.34) !important;
+  box-shadow: 0 8px 30px rgba(0, 113, 227, 0.13) !important;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease !important;
+}
+
+.apple-card-promo:hover {
+  border-color: rgba(0, 113, 227, 0.56) !important;
+  box-shadow: 0 16px 42px rgba(0, 113, 227, 0.2) !important;
 }
 
 /* Glass Navbar & Sticky Headers */
@@ -60,33 +130,47 @@ html.dark .apple-card:hover {
   box-shadow: 0 14px 40px rgba(10, 132, 255, 0.18) !important;
 }
 
-/* Animated Soft-Blue Midnight Gradient for Discounted Cards & Price Boxes */
+/* Dark Mode Varian Harga: Statis */
 html[data-theme="dark"] .apple-promo-gradient,
-html[data-theme="dark"] .apple-card-promo,
-html.dark .apple-promo-gradient,
-html.dark .apple-card-promo {
-  background: linear-gradient(
-    125deg,
-    #131722 0%,
-    #16243d 28%,
-    #1c3358 52%,
-    #16243d 78%,
-    #131722 100%
-  ) !important;
-  background-size: 280% 280% !important;
-  animation: promoGradientShift 7s ease-in-out infinite !important;
+html.dark .apple-promo-gradient {
+  background-color: #101726 !important;
+  background-image:
+    radial-gradient(ellipse 85% 75% at 15% 12%, rgba(36, 114, 214, 0.38) 0%, transparent 65%),
+    radial-gradient(ellipse 80% 70% at 88% 88%, rgba(24, 78, 158, 0.4) 0%, transparent 62%),
+    linear-gradient(135deg, #101624 0%, #132544 55%, #16335e 100%) !important;
+  background-size: 100% 100% !important;
+  background-position: center !important;
+  animation: none !important;
 }
 
+/* Dark Mode Card Katalog Promo: Gerak pelan & melengkung */
 html[data-theme="dark"] .apple-card-promo,
 html.dark .apple-card-promo {
-  border-color: rgba(41, 151, 255, 0.35) !important;
-  box-shadow: 0 8px 32px rgba(10, 132, 255, 0.18) !important;
+  background-color: #0e1422 !important;
+  background-image:
+    radial-gradient(ellipse 48% 44% at 50% 50%, rgba(34, 118, 232, 0.46) 0%, rgba(22, 74, 156, 0.2) 48%, transparent 72%),
+    radial-gradient(ellipse 50% 44% at 50% 50%, rgba(56, 152, 255, 0.34) 0%, rgba(20, 62, 130, 0.15) 50%, transparent 74%),
+    radial-gradient(ellipse 42% 38% at 50% 50%, rgba(10, 132, 255, 0.38) 0%, rgba(16, 48, 102, 0.15) 45%, transparent 70%),
+    radial-gradient(ellipse 44% 40% at 50% 50%, rgba(14, 22, 38, 0.72) 0%, rgba(14, 22, 38, 0.24) 50%, transparent 72%) !important;
+  background-size: 200% 200%, 200% 200%, 200% 200%, 200% 200% !important;
+  background-repeat: no-repeat !important;
+  animation: promoMeshFlow 14s ease-in-out infinite !important;
+  border-color: rgba(56, 163, 255, 0.46) !important;
+  box-shadow: 0 10px 36px rgba(10, 132, 255, 0.24) !important;
 }
 
 html[data-theme="dark"] .apple-card-promo:hover,
 html.dark .apple-card-promo:hover {
-  border-color: rgba(64, 166, 255, 0.58) !important;
-  box-shadow: 0 14px 42px rgba(10, 132, 255, 0.26) !important;
+  border-color: rgba(90, 180, 255, 0.72) !important;
+  box-shadow: 0 16px 46px rgba(10, 132, 255, 0.34) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-card-promo,
+  html[data-theme="dark"] .apple-card-promo,
+  html.dark .apple-card-promo {
+    animation: none !important;
+  }
 }
 
 html[data-theme="dark"] .apple-deep-blue-banner,

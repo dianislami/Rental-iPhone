@@ -53,7 +53,7 @@ export function Footer() {
 
   return (
     <footer className="sticky bottom-0 z-0 bg-[#FFFFFF] border-t border-[#D2D2D7]/60 text-[#1D1D1F]">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-6 pb-5 sm:pt-14 sm:pb-10">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 pt-10 pb-5 sm:pt-16 sm:pb-10">
         <div className="grid grid-cols-2 gap-x-5 gap-y-5 sm:gap-10 lg:grid-cols-4">
           {/* Column 1: Branches from Database */}
           <div>
@@ -146,7 +146,7 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Column 4: Concierge & Support */}
+          {/* Column 4: Support */}
           <div>
             <h3 className="text-[11px] sm:text-[13px] font-semibold tracking-tight text-[#1D1D1F] mb-2 sm:mb-4">
               Hubungi Kami
@@ -176,7 +176,7 @@ export function Footer() {
         </div>
 
         {/* Bottom Copyright Bar */}
-        <div className="mt-5 sm:mt-12 flex flex-col items-center justify-center gap-2 border-t border-[#D2D2D7]/50 pt-4 sm:pt-6 text-[9.5px] sm:text-[11px] text-[#86868B] text-center sm:flex-row">
+        <div className="mt-5 sm:mt-8 flex flex-col items-center justify-center gap-2 border-t border-[#D2D2D7]/50 pt-4 sm:pt-6 text-[9.5px] sm:text-[11px] text-[#86868B] text-center sm:flex-row">
           <p>
             © 2026 iRent. Hak Cipta Dilindungi. Layanan rental iPhone resmi &amp; bergaransi.
           </p>

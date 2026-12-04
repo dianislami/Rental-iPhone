@@ -202,7 +202,7 @@ export function AdminSurveyStatsView({
     },
     {
       title: "Latar Belakang / Pekerjaan",
-      subtitle: "Segmen profesi yang paling aktif menghubungi concierge",
+      subtitle: "Segmen profesi yang paling aktif menghubungi admin",
       icon: <BriefcaseIcon className="h-4.5 w-4.5" />,
       data: stats.pekerjaan,
     },

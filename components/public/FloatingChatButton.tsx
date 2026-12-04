@@ -38,7 +38,7 @@ export function FloatingChatButton() {
         </div>
         <div className="hidden sm:block text-left">
           <p className="text-[10px] font-medium uppercase tracking-wider text-white/80 leading-none">
-            Concierge 24/7
+            Layanan 24/7
           </p>
           <p className="text-[13px] font-semibold tracking-tight leading-tight mt-0.5">
             Live Chat Anonim

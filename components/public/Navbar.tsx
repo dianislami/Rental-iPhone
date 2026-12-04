@@ -41,12 +41,12 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-50 w-full apple-glass border-b border-[#D2D2D7]/60">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex md:grid md:grid-cols-[1fr_auto_1fr] h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link
             href="/"
             onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 group focus:outline-none"
+            className="flex items-center gap-2.5 group focus:outline-none md:justify-self-start"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -60,7 +60,7 @@ export function Navbar() {
           </Link>
 
           {/* Center Desktop Links */}
-          <nav className="hidden md:flex items-center gap-7">
+          <nav className="hidden md:flex md:justify-self-center items-center gap-7">
             {navLinks.map((item) => {
               const active = isActive(item.href);
               return (
@@ -80,12 +80,12 @@ export function Navbar() {
           </nav>
 
           {/* Right Actions */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 md:justify-self-end">
             <ThemeToggle />
 
             <a
               href={waLink(
-                "Halo iRent Concierge Aceh, saya ingin bertanya ketersediaan unit iPhone."
+                "Halo Admin iRent, saya ingin bertanya ketersediaan unit iPhone."
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -184,7 +184,7 @@ export function Navbar() {
         >
           <a
             href={waLink(
-              "Halo iRent Concierge Aceh, saya ingin bertanya ketersediaan unit iPhone."
+              "Halo Admin iRent, saya ingin bertanya ketersediaan unit iPhone."
             )}
             target="_blank"
             rel="noopener noreferrer"

@@ -118,30 +118,30 @@ export function AdminKatalogTab({
 
   return (
     <div className="space-y-6">
-      {/* Top Preview Mode Notice Banner */}
-      <div className="rounded-2xl bg-white border border-[#D2D2D7]/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-3 text-[12.5px]">
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+      {/* Top Preview Mode Notice Banner (Selalu sebaris di HP maupun Desktop) */}
+      <div className="rounded-2xl bg-white border border-[#D2D2D7]/70 px-3 sm:px-4 py-2.5 sm:py-3 flex flex-nowrap items-center justify-between gap-2.5 sm:gap-3 shadow-2xs">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <span className="shrink-0 flex h-7 w-7 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
             <EyeIcon className="h-3.5 w-3.5" />
           </span>
-          <div>
+          <div className="min-w-0 flex-1 truncate sm:whitespace-normal text-[11px] sm:text-[12px] leading-snug">
             <span className="font-bold text-[#1D1D1F]">
               Mode Pratinjau Publik (Read-Only)
             </span>
-            <span className="mx-2 text-[#D2D2D7]">•</span>
-            <span className="text-[#6E6E73]">
+            <span className="hidden sm:inline mx-2 text-[#D2D2D7]">•</span>
+            <span className="hidden sm:inline text-[#6E6E73]">
               Tampilan ini identik 100% dengan yang dilihat oleh calon penyewa
               di website utama
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="shrink-0 flex items-center gap-2">
           <button
             type="button"
             onClick={onRefresh}
             title="Sinkronkan ulang"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+            className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] text-[#0071E3] hover:text-white transition-colors cursor-pointer"
           >
             <RefreshCwIcon className="h-3.5 w-3.5" />
           </button>
@@ -647,7 +647,7 @@ export function AdminKeuanganTab({
           title: `Sewa ${r.iphones?.nama_unit || "Unit iPhone"} ${
             r.iphones?.storage || ""
           }`.trim(),
-          subtitle: `Penyewa: ${r.customers?.nama || "-"} • Paket: ${
+          subtitle: `Penyewa: ${r.customers?.nama || "-"} • ${
             r.price_variants?.nama_varian || "Harian"
           }`,
           type: "income",
@@ -675,7 +675,7 @@ export function AdminKeuanganTab({
         branchId: e.branch_id,
         branchName: bKota,
         title: e.keterangan || "Pengeluaran Operasional Cabang",
-        subtitle: `Input Manual Kasir / Spv • ${bKota}`,
+        subtitle: `PIC • ${bKota}`,
         type: "expense",
         amount: Number(e.nominal) || 0,
         rawExpense: e,
@@ -1046,15 +1046,6 @@ export function AdminKeuanganTab({
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-2">
                         <p className="font-bold text-[#1D1D1F]">{item.title}</p>
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase ${
-                            item.type === "income"
-                              ? "bg-[#E8F2FF] text-[#0071E3]"
-                              : "bg-[#F5F5F7] text-[#6E6E73]"
-                          }`}
-                        >
-                          {item.type === "income" ? "AUTO" : "MANUAL"}
-                        </span>
                       </div>
                       <p className="text-[11px] text-[#86868B] mt-0.5">
                         {item.subtitle}
@@ -1719,7 +1710,7 @@ export function AdminLiveChatTab({
           </button>
 
           <h1 className="hidden lg:block text-2xl font-bold text-[#1D1D1F] truncate">
-            Live Chat Concierge
+            Live Chat
           </h1>
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 text-[10.5px] font-semibold text-emerald-700 shrink-0">
             <span className="relative flex h-2 w-2">

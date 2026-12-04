@@ -30,7 +30,64 @@ export default function HomePage() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeTestimonialIdx, setActiveTestimonialIdx] = useState<number>(1);
+  const [testimonialDragX, setTestimonialDragX] = useState<number>(0);
+  const [testimonialSlideDir, setTestimonialSlideDir] = useState<1 | -1>(1);
   const testimonialTouchStartX = useRef<number | null>(null);
+  const testimonialTouchStartY = useRef<number | null>(null);
+  const testimonialIsHorizontalDrag = useRef<boolean>(false);
+
+  const [reachedFeaturedEnd, setReachedFeaturedEnd] = useState<boolean>(false);
+  const featuredScrollRef = useRef<HTMLDivElement | null>(null);
+  const featuredEndCardRef = useRef<HTMLAnchorElement | null>(null);
+
+  const checkFeaturedEndVisibility = useCallback(() => {
+    const container = featuredScrollRef.current;
+    const endCard = featuredEndCardRef.current;
+    if (!container || !endCard) return;
+    // Hanya berlaku saat horizontal scrollable (mode HP)
+    if (container.scrollWidth <= container.clientWidth + 4) {
+      setReachedFeaturedEnd(false);
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const endRect = endCard.getBoundingClientRect();
+    const visibleWidth =
+      Math.min(containerRect.right, endRect.right) -
+      Math.max(containerRect.left, endRect.left);
+    const isEndVisible = visibleWidth >= Math.min(endRect.width * 0.35, 64);
+    setReachedFeaturedEnd(isEndVisible);
+  }, []);
+
+  useEffect(() => {
+    const container = featuredScrollRef.current;
+    const endCard = featuredEndCardRef.current;
+    if (!container || !endCard) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (container.scrollWidth <= container.clientWidth + 4) {
+          setReachedFeaturedEnd(false);
+          return;
+        }
+        setReachedFeaturedEnd(
+          entry.isIntersecting && entry.intersectionRatio >= 0.3
+        );
+      },
+      {
+        root: container,
+        threshold: [0, 0.3, 0.55],
+      }
+    );
+
+    observer.observe(endCard);
+    window.addEventListener("resize", checkFeaturedEndVisibility);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", checkFeaturedEndVisibility);
+    };
+  }, [featuredUnits.length, loading, checkFeaturedEndVisibility]);
 
   const loadHomeData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -100,24 +157,28 @@ export default function HomePage() {
       title: "Unit iPhone Original",
       desc: "Kami menyediakan berbagai pilihan iPhone original dengan kondisi dan fungsi yang baik.",
       linkText: "Lihat katalog iPhone →",
+      href: "/katalog",
       icon: <ShieldCheckIcon className="h-5 w-5" />,
     },
     {
       title: "Battery Health Terjaga",
       desc: "Setiap unit memiliki informasi Battery Health sehingga kamu bisa memilih iPhone sesuai kebutuhan.",
       linkText: "Lihat informasi unit →",
+      href: "/katalog",
       icon: <BatteryIcon className="h-5 w-5" />,
     },
     {
       title: "Proses Sewa Mudah",
       desc: "Proses penyewaan dibuat sederhana dengan informasi harga dan ketentuan yang jelas sejak awal.",
       linkText: "Lihat cara penyewaan →",
+      href: "/#cara-sewa",
       icon: <ClipboardListIcon className="h-5 w-5" />,
     },
     {
       title: "Tersedia di 4 Cabang",
       desc: "Pilih lokasi penyewaan di sekitarmu, tersedia di Banda Aceh, Bireuen, Lhokseumawe, dan Meulaboh.",
       linkText: "Lihat lokasi cabang →",
+      href: "/#cabang",
       icon: <MapPinIcon className="h-5 w-5" />,
     },
   ];
@@ -294,7 +355,7 @@ export default function HomePage() {
                 </div>
                 <div className="mt-5 pt-3 border-t border-[#F5F5F7]">
                   <Link
-                    href="/tentang-kami"
+                    href={item.href}
                     className="text-[12px] font-semibold text-[#0071E3] hover:underline"
                   >
                     {item.linkText}
@@ -309,7 +370,7 @@ export default function HomePage() {
       {/* 3. UNIT PALING DIMINATI*/}
       <section className="bg-[#F5F5F7] py-16 sm:py-24 border-y border-[#D2D2D7]/50">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4 mb-8 sm:mb-10">
             <div>
               <p className="text-[16px] font-semibold uppercase tracking-widest text-[#0071E3] mb-1.5">
                 PRODUK UNGGULAN
@@ -320,19 +381,24 @@ export default function HomePage() {
             </div>
             <Link
               href="/katalog"
-              className="inline-flex items-center gap-1.5 text-[13px] text-[#0071E3] hover:text-[#0077ED] transition-colors"
+              aria-hidden={reachedFeaturedEnd}
+              className={`inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                reachedFeaturedEnd
+                  ? "opacity-0 -translate-y-1 pointer-events-none md:opacity-100 md:translate-y-0 md:pointer-events-auto"
+                  : "opacity-100 translate-y-0"
+              }`}
             >
-              Lihat Semua Produk
+              Lihat Katalog
               <span>→</span>
             </Link>
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <div className="flex md:grid md:grid-cols-3 gap-3.5 md:gap-6 overflow-x-auto md:overflow-visible no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 pb-2">
               {[1, 2, 3].map((n) => (
                 <div
                   key={n}
-                  className="rounded-[28px] bg-white p-5 border border-[#D2D2D7]/50 animate-pulse space-y-4"
+                  className="w-[76vw] max-w-[295px] shrink-0 md:w-auto md:max-w-none rounded-[28px] bg-white p-5 border border-[#D2D2D7]/50 animate-pulse space-y-4"
                 >
                   <div className="h-5 w-1/2 rounded bg-[#F5F5F7]" />
                   <div className="h-44 rounded-2xl bg-[#F5F5F7]" />
@@ -354,7 +420,12 @@ export default function HomePage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+            <div
+              ref={featuredScrollRef}
+              onScroll={checkFeaturedEndVisibility}
+              data-no-reveal
+              className="flex md:grid md:grid-cols-3 gap-3.5 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 pb-2 scroll-px-4"
+            >
               {featuredUnits.map((unit) => {
                 const hasDiscount = Boolean(
                   unit.has_active_promo ||
@@ -370,7 +441,8 @@ export default function HomePage() {
                   <Link
                     key={unit.id}
                     href={`/katalog/${unit.id}`}
-                    className={`group flex flex-col justify-between rounded-[28px] p-5 cursor-pointer hover:-translate-y-0.5 ${
+                    data-no-reveal
+                    className={`group flex flex-col justify-between rounded-[26px] md:rounded-[28px] p-4 sm:p-5 cursor-pointer hover:-translate-y-0.5 w-[76vw] max-w-[295px] shrink-0 snap-start md:w-auto md:max-w-none ${
                       hasDiscount ? "apple-card-promo" : "apple-card bg-white"
                     }`}
                   >
@@ -514,6 +586,35 @@ export default function HomePage() {
                   </Link>
                 );
               })}
+
+              {/* Mobile-only Far-Right "Lihat Semua Produk" Arrow Card */}
+              <Link
+                ref={featuredEndCardRef}
+                href="/katalog"
+                data-no-reveal
+                className="md:hidden group flex w-[56vw] max-w-[150px] shrink-0 snap-end flex-col items-center justify-center gap-3.5 rounded-[26px] p-6 text-center cursor-pointer active:scale-[0.98]"
+              >
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3] group-hover:bg-[#0071E3] group-hover:text-white shadow-xs transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
+                  <svg
+                    className="h-6 w-6 transition-transform duration-300 group-hover:translate-x-0.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"
+                    />
+                  </svg>
+                </span>
+                <div className="space-y-1">
+                  <p className="text-[14.5px] font-bold tracking-tight text-[#0071E3] transition-colors">
+                    Lihat Katalog
+                  </p>  
+                </div>
+              </Link>
             </div>
           )}
 
@@ -538,7 +639,7 @@ export default function HomePage() {
       </section>
 
       {/* 4. CARA SEWA IPHONE DI IRENT */}
-      <section className="bg-white py-16 sm:py-24">
+      <section id="cara-sewa" className="bg-white py-16 sm:py-24 scroll-mt-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-6xl text-left space-y-2 mb-12">
             <p className="text-[14px] font-semibold uppercase tracking-widest text-[#0071E3]">
@@ -674,25 +775,67 @@ export default function HomePage() {
             </h2>
           </div>
 
-          {/* Mobile: Stacked 3D Peek Carousel (Middle Card First, Side Cards Peeking Behind) */}
+          {/* Mobile: Interactive 3D Coverflow Carousel (Cards Physically Slide Left/Right) */}
           <div className="md:hidden" data-no-reveal>
             <div
-              className="relative mx-auto h-[305px] w-full max-w-[360px] select-none touch-pan-y"
+              className="relative mx-auto h-[305px] w-full max-w-[390px] select-none touch-pan-y overflow-visible"
+              style={{ perspective: "1000px" }}
               onTouchStart={(e) => {
-                testimonialTouchStartX.current = e.touches[0]?.clientX ?? null;
+                const touch = e.touches[0];
+                if (!touch) return;
+                testimonialTouchStartX.current = touch.clientX;
+                testimonialTouchStartY.current = touch.clientY;
+                testimonialIsHorizontalDrag.current = false;
+                setTestimonialDragX(0);
+              }}
+              onTouchMove={(e) => {
+                const startX = testimonialTouchStartX.current;
+                const startY = testimonialTouchStartY.current;
+                const touch = e.touches[0];
+                if (startX === null || startY === null || !touch) return;
+                const dx = touch.clientX - startX;
+                const dy = touch.clientY - startY;
+                if (
+                  !testimonialIsHorizontalDrag.current &&
+                  Math.abs(dx) > 8 &&
+                  Math.abs(dx) > Math.abs(dy)
+                ) {
+                  testimonialIsHorizontalDrag.current = true;
+                }
+                if (testimonialIsHorizontalDrag.current) {
+                  // Batasi jarak drag agar tetap terasa elastis
+                  const clamped = Math.max(-120, Math.min(120, dx));
+                  setTestimonialDragX(clamped);
+                }
               }}
               onTouchEnd={(e) => {
                 const startX = testimonialTouchStartX.current;
                 const endX = e.changedTouches[0]?.clientX ?? null;
                 testimonialTouchStartX.current = null;
+                testimonialTouchStartY.current = null;
+                testimonialIsHorizontalDrag.current = false;
+                setTestimonialDragX(0);
                 if (startX === null || endX === null) return;
                 const delta = endX - startX;
-                if (Math.abs(delta) < 36) return;
-                setActiveTestimonialIdx((prev) =>
-                  delta < 0
-                    ? (prev + 1) % testimonials.length
-                    : (prev - 1 + testimonials.length) % testimonials.length
-                );
+                if (Math.abs(delta) < 34) return;
+                if (delta < 0) {
+                  setTestimonialSlideDir(1);
+                  setActiveTestimonialIdx(
+                    (prev) => (prev + 1) % testimonials.length
+                  );
+                } else {
+                  setTestimonialSlideDir(-1);
+                  setActiveTestimonialIdx(
+                    (prev) =>
+                      (prev - 1 + testimonials.length) % testimonials.length
+                  );
+                }
+              }}
+              onTouchCancel={() => {
+                testimonialTouchStartX.current = null;
+                testimonialTouchStartY.current = null;
+                testimonialIsHorizontalDrag.current = false;
+                setTestimonialDragX(0);
               }}
             >
               {testimonials.map((t, idx) => {
@@ -700,12 +843,35 @@ export default function HomePage() {
                 if (offset > 1) offset -= testimonials.length;
                 if (offset < -1) offset += testimonials.length;
                 const isCenter = offset === 0;
+                const isDragging = testimonialDragX !== 0;
 
-                const transformStyle = isCenter
-                  ? "translate3d(-50%, 0, 0) scale(1)"
+                // Rasio drag (-1 s/d 1) agar seluruh kartu fisik ikut bergeser mengikuti jari
+                const dragRatio = testimonialDragX / 210;
+                const baseShiftPct = isCenter
+                  ? -50
                   : offset < 0
-                  ? "translate3d(-69%, 10px, 0) scale(0.88)"
-                  : "translate3d(-31%, 10px, 0) scale(0.88)";
+                  ? -77
+                  : -23;
+                const dragShiftPx = isCenter
+                  ? testimonialDragX * 0.78
+                  : testimonialDragX * 0.42;
+                const scaleVal = isCenter
+                  ? Math.max(0.86, 1 - Math.abs(dragRatio) * 0.14)
+                  : Math.min(0.95, 0.85 + Math.abs(dragRatio) * 0.08);
+                const translateY = isCenter ? 0 : 12;
+                const rotateY = isCenter
+                  ? dragRatio * -7
+                  : offset < 0
+                  ? 9
+                  : -9;
+
+                // Z-index bertingkat agar kartu yang berputar lewat belakang selalu mulus tanpa menimpa kartu depan
+                const cardZIndex = isCenter
+                  ? 30
+                  : (testimonialSlideDir === 1 && offset === -1) ||
+                    (testimonialSlideDir === -1 && offset === 1)
+                  ? 20
+                  : 10;
 
                 return (
                   <div
@@ -714,21 +880,31 @@ export default function HomePage() {
                     tabIndex={0}
                     data-no-reveal
                     onClick={() => {
-                      if (!isCenter) setActiveTestimonialIdx(idx);
+                      if (!isCenter) {
+                        setTestimonialSlideDir(offset > 0 ? 1 : -1);
+                        setActiveTestimonialIdx(idx);
+                      }
                     }}
                     onKeyDown={(e) => {
                       if ((e.key === "Enter" || e.key === " ") && !isCenter) {
                         e.preventDefault();
+                        setTestimonialSlideDir(offset > 0 ? 1 : -1);
                         setActiveTestimonialIdx(idx);
                       }
                     }}
                     style={{
-                      transform: transformStyle,
+                      zIndex: cardZIndex,
+                      transform: `translate3d(calc(${baseShiftPct}% + ${dragShiftPx}px), ${translateY}px, 0) scale(${scaleVal}) rotateY(${rotateY}deg)`,
+                      opacity: isCenter ? 1 : 0.72,
+                      transition: isDragging
+                        ? "none"
+                        : "transform 520ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease, box-shadow 420ms ease, border-color 420ms ease",
+                      willChange: "transform, opacity",
                     }}
-                    className={`apple-card absolute top-0 left-1/2 w-[78%] min-h-[270px] flex flex-col justify-between rounded-3xl p-5 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`apple-card absolute top-0 left-1/2 w-[75%] min-h-[268px] flex flex-col justify-between rounded-3xl p-5 ${
                       isCenter
-                        ? "z-20 opacity-100 shadow-[0_18px_46px_rgba(0,113,227,0.13)] border-[#0071E3]/30"
-                        : "z-10 opacity-70 cursor-pointer hover:opacity-85"
+                        ? "shadow-[0_20px_48px_rgba(0,113,227,0.15)] border-[#0071E3]/35"
+                        : "cursor-pointer hover:opacity-85"
                     }`}
                   >
                     <div>
@@ -766,29 +942,87 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* Smooth Pill Indicators */}
+            {/* Smooth Carousel Controls & Pill Indicators */}
             <div className="mt-3 flex flex-col items-center gap-2">
-              <div className="flex items-center justify-center gap-2">
-                {testimonials.map((t, idx) => {
-                  const active = idx === activeTestimonialIdx;
-                  return (
-                    <button
-                      key={t.name}
-                      type="button"
-                      aria-label={`Lihat ulasan ${t.name}`}
-                      onClick={() => setActiveTestimonialIdx(idx)}
-                      className={`h-2 rounded-full transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
-                        active
-                          ? "w-7 bg-[#0071E3]"
-                          : "w-2 bg-[#D2D2D7] hover:bg-[#86868B]"
-                      }`}
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  aria-label="Ulasan sebelumnya"
+                  onClick={() => {
+                    setTestimonialSlideDir(-1);
+                    setActiveTestimonialIdx(
+                      (prev) =>
+                        (prev - 1 + testimonials.length) % testimonials.length
+                    );
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] transition-colors cursor-pointer"
+                >
+                  <svg
+                    className="h-3.5 w-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15.75 19.5L8.25 12l7.5-7.5"
                     />
-                  );
-                })}
+                  </svg>
+                </button>
+
+                <div className="flex items-center justify-center gap-2">
+                  {testimonials.map((t, idx) => {
+                    const active = idx === activeTestimonialIdx;
+                    return (
+                      <button
+                        key={t.name}
+                        type="button"
+                        aria-label={`Lihat ulasan ${t.name}`}
+                        onClick={() => {
+                          let diff = idx - activeTestimonialIdx;
+                          if (diff > 1) diff -= testimonials.length;
+                          if (diff < -1) diff += testimonials.length;
+                          setTestimonialSlideDir(diff >= 0 ? 1 : -1);
+                          setActiveTestimonialIdx(idx);
+                        }}
+                        className={`h-2 rounded-full transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
+                          active
+                            ? "w-7 bg-[#0071E3]"
+                            : "w-2 bg-[#D2D2D7] hover:bg-[#86868B]"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  aria-label="Ulasan berikutnya"
+                  onClick={() => {
+                    setTestimonialSlideDir(1);
+                    setActiveTestimonialIdx(
+                      (prev) => (prev + 1) % testimonials.length
+                    );
+                  }}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] transition-colors cursor-pointer"
+                >
+                  <svg
+                    className="h-3.5 w-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M8.25 4.5l7.5 7.5-7.5 7.5"
+                    />
+                  </svg>
+                </button>
               </div>
-              <p className="text-[11px] text-[#86868B]">
-                Geser atau ketuk kartu di samping
-              </p>
             </div>
           </div>
 

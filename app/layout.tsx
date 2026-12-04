@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./fonts.css";
 import "./theme.css";
 
 export const metadata: Metadata = {
@@ -23,14 +24,6 @@ export default function RootLayout({
     <html lang="id" className="h-full antialiased" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
-        <link
-          rel="stylesheet"
-          href="https://fonts.cdnfonts.com/css/sf-pro-display"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.cdnfonts.com/css/sf-pro-text"
-        />
       </head>
       <body className="min-h-full flex flex-col bg-white text-[#1D1D1F] selection:bg-[#0071E3]/15 selection:text-[#0071E3]">
         {children}

@@ -813,7 +813,7 @@ function DetailUnitContent() {
           hubungi Admin melalui tombol Live Chat untuk informasi tarif sewa.
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
           {variants.map((v, idx) => {
             const isSelected = idx === selectedVariantIdx;
             const promoActive = isPromoValid(v, todayKey || undefined);
@@ -837,7 +837,7 @@ function DetailUnitContent() {
                 key={v.id || idx}
                 type="button"
                 onClick={() => setSelectedVariantIdx(idx)}
-                className={`relative text-left rounded-2xl p-4.5 transition-all duration-200 cursor-pointer ${
+                className={`relative flex flex-col justify-between text-left rounded-2xl p-3 sm:p-4.5 transition-all duration-200 cursor-pointer ${
                   promoActive ? "apple-promo-gradient" : "bg-white"
                 } ${
                   isSelected
@@ -848,25 +848,25 @@ function DetailUnitContent() {
                 }`}
               >
                 {resolvedBadge && (
-                  <span className="absolute -top-2.5 right-3 rounded-full bg-[#0071E3] px-2.5 py-0.5 text-[9.5px] font-bold text-white shadow-2xs">
+                  <span className="absolute -top-2.5 right-2 sm:right-3 rounded-full bg-[#0071E3] px-2 sm:px-2.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-bold text-white shadow-2xs max-w-[85%] truncate">
                     {resolvedBadge}
                   </span>
                 )}
 
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-medium text-[#86868B]">
+                <div className="flex items-start justify-between gap-1.5 sm:gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] sm:text-[11px] font-medium text-[#86868B] truncate">
                       {hasExpiredOrUpcomingPromo
                         ? "Harga Sewa"
                         : v.promo_description || "Harga Sewa"}
                     </p>
-                    <p className="text-[16px] font-bold text-[#1D1D1F] mt-0.5">
+                    <p className="text-[13.5px] sm:text-[16px] font-bold text-[#1D1D1F] mt-0.5 leading-snug">
                       {v.nama_varian}
                     </p>
                   </div>
 
                   <span
-                    className={`mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border ${
+                    className={`mt-0.5 flex h-4 w-4 sm:h-4.5 sm:w-4.5 shrink-0 items-center justify-center rounded-full border ${
                       isSelected
                         ? "border-[#0071E3] bg-[#0071E3]"
                         : "border-[#D2D2D7] bg-white/80"
@@ -878,28 +878,28 @@ function DetailUnitContent() {
                   </span>
                 </div>
 
-                <div className="mt-4">
+                <div className="mt-3 sm:mt-4">
                   {promoActive && Number(v.harga) > price && (
-                    <div className="flex items-center gap-1.5 mb-0.5">
-                      <span className="text-[11.5px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
+                    <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 mb-0.5">
+                      <span className="text-[10px] sm:text-[11.5px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
                         {formatRupiah(Number(v.harga))}
                       </span>
                       {discountPct > 0 && (
-                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0071E3]">
+                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-bold text-[#0071E3]">
                           -{discountPct}%
                         </span>
                       )}
                     </div>
                   )}
-                  <div className="flex items-baseline gap-1">
+                  <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0">
                     <span
-                      className={`text-[18px] font-bold ${
+                      className={`text-[14.5px] sm:text-[18px] font-bold leading-tight ${
                         promoActive ? "text-[#0071E3]" : "text-[#1D1D1F]"
                       }`}
                     >
                       {formatRupiah(price)}
                     </span>
-                    <span className="text-[11px] text-[#86868B]">
+                    <span className="text-[9.5px] sm:text-[11px] text-[#86868B]">
                       / {v.nama_varian.toLowerCase()}
                     </span>
                   </div>

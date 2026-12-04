@@ -912,11 +912,14 @@ function AdminConsoleContent() {
 
   return (
     <div className="flex min-h-screen bg-[#F5F5F7] text-[#1D1D1F]">
-      {/* Mobile Sidebar Backdrop Overlay */}
-      <div
+      {/* Mobile Sidebar Backdrop Overlay (Identik dengan smooth drawer Daftar Pengunjung) */}
+      <button
+        type="button"
+        tabIndex={mobileSidebarOpen ? 0 : -1}
         aria-hidden={!mobileSidebarOpen}
+        aria-label="Tutup menu navigasi admin"
         onClick={() => setMobileSidebarOpen(false)}
-        className={`fixed inset-0 z-30 lg:hidden bg-black/40 backdrop-blur-xs transition-opacity duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`fixed inset-0 z-40 lg:hidden bg-black/45 backdrop-blur-xs transition-opacity duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           mobileSidebarOpen
             ? "opacity-100 pointer-events-auto"
             : "opacity-0 pointer-events-none"
@@ -927,10 +930,14 @@ function AdminConsoleContent() {
           LEFT SIDEBAR NAVIGATION (PERMANENTLY FIXED)
          ====================================================== */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 h-screen overflow-hidden bg-[#F5F5F7] border-r border-[#D2D2D7]/70 flex flex-col p-4 transition-all duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] lg:translate-x-0 lg:opacity-100 will-change-transform ${
+        style={{
+          transition:
+            "transform 400ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 400ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+        className={`fixed inset-y-0 left-0 z-50 lg:z-40 w-64 h-screen overflow-hidden bg-[#F5F5F7] border-r border-[#D2D2D7]/70 flex flex-col p-4 lg:translate-x-0 will-change-transform ${
           mobileSidebarOpen
-            ? "translate-x-0 opacity-100 shadow-2xl"
-            : "-translate-x-full opacity-90"
+            ? "translate-x-0 shadow-2xl"
+            : "-translate-x-full shadow-none"
         }`}
       >
         <div>
@@ -956,7 +963,8 @@ function AdminConsoleContent() {
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
-              className="lg:hidden text-sm text-[#6E6E73]"
+              aria-label="Tutup menu"
+              className="lg:hidden flex h-8 w-8 items-center justify-center rounded-full bg-white hover:bg-[#E8F2FF] text-[#6E6E73] hover:text-[#0071E3] text-xs font-bold transition-colors cursor-pointer"
             >
               ✕
             </button>
@@ -1738,7 +1746,7 @@ function AdminConsoleContent() {
 
               {/* Section 2: Selected Branch Detail Banner */}
               {selectedHubBranch && (
-                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-6">
+                <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 flex flex-row lg:items-center justify-between gap-4 sm:gap-6">
                   <div className="space-y-2.5 sm:space-y-3 flex-1 min-w-0">
                     <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2.5 sm:px-3 py-0.5 text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
                       • {selectedHubBranch.kota.toUpperCase()}
@@ -1785,9 +1793,9 @@ function AdminConsoleContent() {
                       setEditingUnit(null);
                       setUnitModalOpen(true);
                     }}
-                    className="self-start lg:self-center inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-6 py-3 text-[13px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all"
+                    className="mt-2 lg:mt-0 self-start lg:self-center inline-flex items-center gap-1 lg:gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 lg:px-6 py-2 lg:py-3 text-[11px] lg:text-[13px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all"
                   >
-                    <PlusIcon className="h-4 w-4" />
+                    <PlusIcon className="h-3 w-3 lg:h-4 lg:w-4" />
                     <span>Tambah Unit</span>
                   </button>
                 </div>
@@ -2247,9 +2255,6 @@ function AdminConsoleContent() {
                     <ClipboardListIcon className="h-4.5 w-4.5 text-[#0071E3]" />
                     <span>Daftar Sewa Berjalan &amp; Riwayat Transaksi</span>
                   </h3>
-                  <span className="text-[11.5px] text-[#86868B]">
-                    Menampilkan {filteredRentals.length} transaksi
-                  </span>
                 </div>
 
                 <div className="overflow-x-auto">
@@ -2427,9 +2432,6 @@ function AdminConsoleContent() {
                       <h3 className="text-[15.5px] font-bold text-[#1D1D1F]">
                         Kalender Sewa Visual Unit
                       </h3>
-                      <p className="text-[11.5px] text-[#86868B]">
-                        Okupansi timeline hardware aktif per periode 7 hari
-                      </p>
                     </div>
                   </div>
 
