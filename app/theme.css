@@ -807,6 +807,70 @@ html.dark .hero-apple-stage .hero-cta-secondary:hover {
   }
 }
 
+/* =========================================================
+   CATALOG FULL-BLEED PHOTO STAGE & FLOATING GLASS BADGES
+   Preserved cleanly across both Light Mode and Dark Mode
+   so product photos remain full-bleed & badges stay legible.
+   ========================================================= */
+.catalog-photo-stage,
+html[data-theme="dark"] .catalog-photo-stage,
+html.dark .catalog-photo-stage {
+  background-color: #ffffff !important;
+}
+
+.catalog-badge-status-blue,
+html[data-theme="dark"] .catalog-badge-status-blue,
+html.dark .catalog-badge-status-blue {
+  background-color: rgba(56, 152, 255, 0.72) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0, 113, 227, 0.18);
+}
+
+.catalog-badge-promo-blue,
+html[data-theme="dark"] .catalog-badge-promo-blue,
+html.dark .catalog-badge-promo-blue {
+  background-color: rgba(0, 113, 227, 0.9) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0, 113, 227, 0.28);
+}
+
+.catalog-badge-amber,
+html[data-theme="dark"] .catalog-badge-amber,
+html.dark .catalog-badge-amber {
+  background-color: rgba(217, 119, 6, 0.84) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+
+.catalog-badge-red,
+html[data-theme="dark"] .catalog-badge-red,
+html.dark .catalog-badge-red {
+  background-color: rgba(220, 38, 38, 0.84) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.28) !important;
+  color: #ffffff !important;
+}
+
+.catalog-badge-branch,
+html[data-theme="dark"] .catalog-badge-branch,
+html.dark .catalog-badge-branch {
+  background-color: rgba(29, 29, 31, 0.54) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+
 html[data-theme="dark"] .text-white,
 html.dark .text-white {
   color: #ffffff !important;

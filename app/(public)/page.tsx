@@ -569,13 +569,15 @@ export default function HomePage() {
               {[1, 2, 3].map((n) => (
                 <div
                   key={n}
-                  className="w-[76vw] max-w-[295px] shrink-0 md:w-auto md:max-w-none rounded-[28px] bg-white p-5 border border-[#D2D2D7]/50 animate-pulse space-y-4"
+                  className="w-[76vw] max-w-[295px] shrink-0 md:w-auto md:max-w-none overflow-hidden rounded-[26px] md:rounded-[28px] bg-white border border-[#D2D2D7]/50 animate-pulse"
                 >
-                  <div className="h-5 w-1/2 rounded bg-[#F5F5F7]" />
-                  <div className="h-44 rounded-2xl bg-[#F5F5F7]" />
-                  <div className="h-5 w-2/3 rounded bg-[#F5F5F7]" />
-                  <div className="h-4 w-full rounded bg-[#F5F5F7]" />
-                  <div className="h-10 w-full rounded-full bg-[#E8F2FF]" />
+                  <div className="h-[240px] sm:h-[270px] w-full bg-[#F5F5F7]" />
+                  <div className="p-4 sm:p-5 space-y-3">
+                    <div className="h-3.5 w-1/2 rounded bg-[#F5F5F7]" />
+                    <div className="h-5 w-2/3 rounded bg-[#F5F5F7]" />
+                    <div className="h-4 w-full rounded bg-[#F5F5F7]" />
+                    <div className="pt-3 h-10 w-full rounded-full bg-[#E8F2FF]" />
+                  </div>
                 </div>
               ))}
             </div>
@@ -607,152 +609,138 @@ export default function HomePage() {
                   (unit.discount_percent && unit.discount_percent > 0
                     ? `DISKON ${unit.discount_percent}%`
                     : null);
+                const branchLabel =
+                  unit.branches?.nama_cabang || unit.branches?.kota || "";
 
                 return (
                   <Link
                     key={unit.id}
                     href={`/katalog/${unit.id}`}
                     data-no-reveal
-                    className={`group flex flex-col justify-between rounded-[26px] md:rounded-[28px] p-4 sm:p-5 cursor-pointer hover:-translate-y-0.5 w-[76vw] max-w-[295px] shrink-0 snap-start md:w-auto md:max-w-none ${
+                    className={`group flex flex-col overflow-hidden rounded-[26px] md:rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 w-[76vw] max-w-[295px] shrink-0 snap-start md:w-auto md:max-w-none ${
                       hasDiscount ? "apple-card-promo" : "apple-card bg-white"
                     }`}
                   >
-                    <div>
-                      {/* Card Top Bar */}
-                      <div className="flex items-center justify-between gap-2 mb-3.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider border ${
-                              unit.status === "perawatan"
-                                ? "bg-amber-50 text-amber-700 border-amber-200/80"
-                                : unit.status === "nonaktif"
-                                ? "bg-red-50 text-red-700 border-red-200/80"
-                                : displayBadge
-                                ? "bg-[#0071E3] text-white border-transparent shadow-xs shadow-[#0071E3]/25"
-                                : "bg-[#E8F2FF] text-[#0071E3] border-transparent"
-                            }`}
-                          >
-                            {(unit.status !== "aktif" || !displayBadge) && (
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  unit.status === "perawatan"
-                                    ? "bg-amber-500"
-                                    : unit.status === "nonaktif"
-                                    ? "bg-red-500"
-                                    : "bg-[#0071E3]"
-                                }`}
-                              />
-                            )}
-                            {unit.status !== "aktif"
-                              ? unit.availability_label || unit.status
-                              : displayBadge ||
-                                unit.availability_label ||
-                                "TERSEDIA"}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-medium text-[#86868B]">
-                          {unit.branches?.nama_cabang ||
-                            unit.branches?.kota ||
-                            ""}
-                        </span>
-                      </div>
-
-                      {/* Image Container with Corner-Overlay Color Pill */}
-                      <div
-                        className={`relative mb-4 flex h-44 items-center justify-center rounded-2xl p-4 overflow-hidden ${
-                          hasDiscount
-                            ? "bg-white/70 backdrop-blur-xs border border-white/90"
-                            : "bg-[#F5F5F7]"
-                        }`}
-                      >
-                        <IphoneVisual
-                          model={unit.tipe || unit.nama_unit}
-                          colorName={unit.warna}
-                          colorHex={unit.color_hex}
-                          imageUrl={unit.image_url}
-                          variant="card"
-                          className="h-full w-full"
-                        />
-
-                        <div className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-3 py-1 text-[11px] font-medium text-[#1D1D1F] shadow-[0_4px_14px_rgba(0,0,0,0.06)] border border-white/80">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15 shadow-inner"
-                            style={{
-                              backgroundColor: unit.color_hex || "#9A968E",
-                            }}
-                          />
-                          <span>{unit.warna}</span>
-                        </div>
-                      </div>
-
-                      {/* Storage & BH Subtitle */}
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] mb-1">
-                        <span>
-                          {unit.storage} • BH {unit.battery_health}
-                        </span>
-                      </div>
-
-                      {/* Unit Title */}
-                      <h3 className="text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">
-                        {unit.nama_unit}
-                      </h3>
-                      {unit.deskripsi && (
-                        <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-[#6E6E73]">
-                          {unit.deskripsi}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Price & Action */}
+                    {/* Full-Bleed Tall Product Image Area (Zero Padding) + Top Overlay Badges */}
                     <div
-                      className={`mt-5 pt-4 border-t ${
-                        hasDiscount
-                          ? "border-[#0071E3]/12"
-                          : "border-[#F5F5F7]"
+                      className={`relative flex h-[240px] sm:h-[270px] w-full items-center justify-center overflow-hidden p-0 ${
+                        unit.image_url
+                          ? "catalog-photo-stage"
+                          : hasDiscount
+                          ? "bg-white/70"
+                          : "bg-[#F5F5F7]"
                       }`}
                     >
-                      {unit.original_price_per_day &&
-                      unit.price_per_day &&
-                      unit.original_price_per_day > unit.price_per_day ? (
-                        <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className="text-[12px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
-                            {formatRupiah(unit.original_price_per_day)}
-                          </span>
-                          {unit.discount_percent && (
-                            <span className="rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
-                              -{unit.discount_percent}%
-                            </span>
-                          )}
-                        </div>
-                      ) : null}
-                      <div className="mb-3.5 flex items-baseline gap-1.5">
-                        {unit.price_per_day ? (
-                          <>
-                            <span
-                              className={`text-[22px] font-bold tracking-tight ${
-                                hasDiscount
-                                  ? "text-[#0071E3]"
-                                  : "text-[#1D1D1F]"
-                              }`}
-                            >
-                              {formatRupiah(unit.price_per_day)}
-                            </span>
-                            <span className="text-[12px] text-[#86868B]">
-                              / {unit.display_variant_name || "hari"}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="text-[14px] font-semibold text-[#0071E3]">
-                            Lihat Varian Harga
+                      {/* Floating Top-Left Status/Promo & Top-Right Branch Badges */}
+                      <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
+                            unit.status === "perawatan"
+                              ? "catalog-badge-amber"
+                              : unit.status === "nonaktif"
+                              ? "catalog-badge-red"
+                              : displayBadge
+                              ? "catalog-badge-promo-blue uppercase"
+                              : "catalog-badge-status-blue"
+                          }`}
+                        >
+                          {unit.status !== "aktif"
+                            ? unit.availability_label || unit.status
+                            : displayBadge ||
+                              unit.availability_label ||
+                              "Tersedia"}
+                        </span>
+
+                        {branchLabel && (
+                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium max-w-[54%] truncate">
+                            {branchLabel}
                           </span>
                         )}
                       </div>
-                      <span className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] py-2.5 text-[13px] font-semibold text-white shadow-xs transition-all duration-200">
-                        Lihat Detail Unit
-                        <span className="transition-transform duration-200 group-hover:translate-x-0.5">
-                          →
+
+                      <IphoneVisual
+                        model={unit.tipe || unit.nama_unit}
+                        colorName={unit.warna}
+                        colorHex={unit.color_hex}
+                        imageUrl={unit.image_url}
+                        variant="card"
+                        className="h-full w-full"
+                      />
+                    </div>
+
+                    {/* Bottom Details & Price Area */}
+                    <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
+                      <div>
+                        {/* Storage, BH & Color Subtitle */}
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] mb-1">
+                          <span className="truncate">
+                            {unit.storage} • BH {unit.battery_health}
+                            {unit.warna ? ` • ${unit.warna}` : ""}
+                          </span>
+                        </div>
+
+                        {/* Unit Title */}
+                        <h3 className="text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">
+                          {unit.nama_unit}
+                        </h3>
+                        {unit.deskripsi && (
+                          <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-[#6E6E73]">
+                            {unit.deskripsi}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Price & Action */}
+                      <div
+                        className={`mt-5 pt-4 border-t ${
+                          hasDiscount
+                            ? "border-[#0071E3]/15"
+                            : "border-[#F5F5F7]"
+                        }`}
+                      >
+                        {unit.original_price_per_day &&
+                        unit.price_per_day &&
+                        unit.original_price_per_day > unit.price_per_day ? (
+                          <div className="flex items-center gap-1.5 mb-0.5">
+                            <span className="text-[12px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
+                              {formatRupiah(unit.original_price_per_day)}
+                            </span>
+                            {unit.discount_percent && (
+                              <span className="rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                                -{unit.discount_percent}%
+                              </span>
+                            )}
+                          </div>
+                        ) : null}
+                        <div className="mb-3.5 flex items-baseline gap-1.5">
+                          {unit.price_per_day ? (
+                            <>
+                              <span
+                                className={`text-[22px] font-bold tracking-tight ${
+                                  hasDiscount
+                                    ? "text-[#0071E3]"
+                                    : "text-[#1D1D1F]"
+                                }`}
+                              >
+                                {formatRupiah(unit.price_per_day)}
+                              </span>
+                              <span className="text-[12px] text-[#86868B]">
+                                / {unit.display_variant_name || "hari"}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-[14px] font-semibold text-[#0071E3]">
+                              Lihat Varian Harga
+                            </span>
+                          )}
+                        </div>
+                        <span className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] py-2.5 text-[13px] font-semibold text-white shadow-xs transition-all duration-200">
+                          Lihat Detail Unit
+                          <span className="transition-transform duration-200 group-hover:translate-x-0.5">
+                            →
+                          </span>
                         </span>
-                      </span>
+                      </div>
                     </div>
                   </Link>
                 );

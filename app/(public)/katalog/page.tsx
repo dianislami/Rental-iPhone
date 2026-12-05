@@ -480,7 +480,6 @@ function CatalogContent() {
           ) : (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {filteredUnits.map((unit) => {
-                const isAvailable = unit.status === "aktif";
                 const hasDiscount = Boolean(
                   unit.has_active_promo ||
                     (unit.discount_percent && unit.discount_percent > 0)
@@ -490,114 +489,95 @@ function CatalogContent() {
                   (unit.discount_percent && unit.discount_percent > 0
                     ? `DISKON ${unit.discount_percent}%`
                     : null);
+                const branchLabel =
+                  unit.branches?.nama_cabang || unit.branches?.kota || "";
 
                 return (
                   <Link
                     key={unit.id}
                     href={`/katalog/${unit.id}`}
-                    className={`group flex flex-col justify-between rounded-[28px] p-5 cursor-pointer hover:-translate-y-0.5 ${
+                    className={`group flex flex-col overflow-hidden rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 ${
                       hasDiscount ? "apple-card-promo" : "apple-card bg-white"
                     }`}
                   >
-                    <div>
-                      {/* Top Status & Badges */}
-                      <div className="flex items-center justify-between gap-2 mb-3.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider border ${
-                              unit.status === "perawatan"
-                                ? "bg-amber-50 text-amber-700 border-amber-200/80"
-                                : unit.status === "nonaktif"
-                                ? "bg-red-50 text-red-700 border-red-200/80"
-                                : hasDiscount
-                                ? "bg-white/85 backdrop-blur-xs text-[#1D1D1F] border-[#0071E3]/10"
-                                : "bg-[#F5F5F7] text-[#1D1D1F] border-transparent"
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                isAvailable
-                                  ? "bg-emerald-500"
-                                  : unit.status === "perawatan"
-                                  ? "bg-amber-500"
-                                  : "bg-red-500"
-                              }`}
-                            />
-                            {unit.availability_label || "TERSEDIA"}
-                          </span>
-
-                          {displayBadge && (
-                            <span className="inline-flex items-center rounded-full bg-[#0071E3] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white shadow-xs shadow-[#0071E3]/25">
-                              {displayBadge}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Studio Image Container */}
-                      <div
-                        className={`relative mb-4 flex h-52 items-center justify-center rounded-2xl p-4 overflow-hidden ${
-                          hasDiscount
-                            ? "bg-white/70 backdrop-blur-xs border border-white/90"
-                            : "bg-[#F5F5F7]"
-                        }`}
-                      >
-                        <IphoneVisual
-                          model={unit.tipe || unit.nama_unit}
-                          colorName={unit.warna}
-                          colorHex={unit.color_hex}
-                          imageUrl={unit.image_url}
-                          variant="card"
-                          className="h-full w-full"
-                        />
-
-                        {/* Corner-Overlay Color Pill */}
-                        <div className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-3 py-1 text-[11px] font-medium text-[#1D1D1F] shadow-[0_4px_14px_rgba(0,0,0,0.06)] border border-white/80">
-                          <span
-                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15 shadow-inner"
-                            style={{
-                              backgroundColor: unit.color_hex || "#9A968E",
-                            }}
-                          />
-                          <span>{unit.warna}</span>
-                        </div>
-                      </div>
-
-                      {/* Title & Technical Spec Chips */}
-                      <h2 className="text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">
-                        {unit.nama_unit}
-                      </h2>
-
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] ${
-                            hasDiscount ? "bg-white/85" : "bg-[#F5F5F7]"
-                          }`}
-                        >
-                          {unit.storage}
-                        </span>
-                        <span
-                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium text-[#6E6E73] ${
-                            hasDiscount ? "bg-white/85" : "bg-[#F5F5F7]"
-                          }`}
-                        >
-                          Baterai {unit.battery_health}
-                        </span>
-                        <span className="rounded-md bg-[#E8F2FF] px-2.5 py-1 text-[11px] font-medium text-[#0071E3]">
-                          {unit.tipe}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Bottom Price & Detail CTA */}
+                    {/* Full-Bleed Tall Product Image Area (Zero Padding) + Top Overlay Badges */}
                     <div
-                      className={`mt-6 pt-4 border-t flex items-end justify-between gap-3 ${
-                        hasDiscount
-                          ? "border-[#0071E3]/12"
-                          : "border-[#F5F5F7]"
+                      className={`relative flex h-[250px] sm:h-[280px] w-full items-center justify-center overflow-hidden p-0 ${
+                        unit.image_url
+                          ? "catalog-photo-stage"
+                          : hasDiscount
+                          ? "bg-white/70"
+                          : "bg-[#F5F5F7]"
                       }`}
                     >
+                      {/* Top-Left Status/Promo & Top-Right Branch Overlay Badges */}
+                      <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
+                        <span
+                          className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
+                            unit.status === "perawatan"
+                              ? "catalog-badge-amber"
+                              : unit.status === "nonaktif"
+                              ? "catalog-badge-red"
+                              : displayBadge
+                              ? "catalog-badge-promo-blue uppercase"
+                              : "catalog-badge-status-blue"
+                          }`}
+                        >
+                          {unit.status !== "aktif"
+                            ? unit.availability_label || unit.status
+                            : displayBadge ||
+                              unit.availability_label ||
+                              "Tersedia"}
+                        </span>
+
+                        {branchLabel && (
+                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-medium max-w-[54%] truncate">
+                            {branchLabel}
+                          </span>
+                        )}
+                      </div>
+
+                      <IphoneVisual
+                        model={unit.tipe || unit.nama_unit}
+                        colorName={unit.warna}
+                        colorHex={unit.color_hex}
+                        imageUrl={unit.image_url}
+                        variant="card"
+                        className="h-full w-full"
+                      />
+                    </div>
+
+                    {/* Bottom Card Info, Price & CTA */}
+                    <div className="flex flex-1 flex-col justify-between p-5">
                       <div>
+                        {/* Storage, Battery Health & Color Metadata */}
+                        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#6E6E73] mb-1">
+                          <span className="truncate">
+                            {unit.storage} • BH {unit.battery_health}
+                            {unit.warna ? ` • ${unit.warna}` : ""}
+                          </span>
+                        </div>
+
+                        {/* Unit Title */}
+                        <h2 className="text-[20px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">
+                          {unit.nama_unit}
+                        </h2>
+
+                        {unit.deskripsi && (
+                          <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-[#6E6E73]">
+                            {unit.deskripsi}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Bottom Price & Full-Width Detail CTA */}
+                      <div
+                        className={`mt-5 pt-4 border-t ${
+                          hasDiscount
+                            ? "border-[#0071E3]/15"
+                            : "border-[#F5F5F7]"
+                        }`}
+                      >
                         {unit.original_price_per_day &&
                         unit.price_per_day &&
                         unit.original_price_per_day > unit.price_per_day ? (
@@ -611,14 +591,11 @@ function CatalogContent() {
                               </span>
                             )}
                           </div>
-                        ) : (
-                          <p className="text-[11px] text-[#86868B]">
-                            Mulai dari
-                          </p>
-                        )}
-                        <div className="flex items-baseline gap-1">
+                        ) : null}
+
+                        <div className="mb-3.5 flex items-baseline gap-1.5">
                           <span
-                            className={`text-[19px] font-bold tracking-tight ${
+                            className={`text-[22px] font-bold tracking-tight ${
                               hasDiscount ? "text-[#0071E3]" : "text-[#1D1D1F]"
                             }`}
                           >
@@ -627,19 +604,19 @@ function CatalogContent() {
                               : "Hubungi Kami"}
                           </span>
                           {unit.price_per_day && (
-                            <span className="text-[11px] text-[#86868B]">
+                            <span className="text-[12px] text-[#86868B]">
                               / {unit.display_variant_name || "hari"}
                             </span>
                           )}
                         </div>
-                      </div>
 
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] px-4 py-2.5 text-[12px] font-semibold text-white shadow-xs transition-all duration-200 group-hover:scale-[1.03]">
-                        Detail
-                        <span className="transition-transform duration-200 group-hover:translate-x-0.5">
-                          →
+                        <span className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] py-2.5 text-[13px] font-semibold text-white shadow-xs transition-all duration-200">
+                          Lihat Detail Unit
+                          <span className="transition-transform duration-200 group-hover:translate-x-0.5">
+                            →
+                          </span>
                         </span>
-                      </span>
+                      </div>
                     </div>
                   </Link>
                 );

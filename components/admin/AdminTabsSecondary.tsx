@@ -421,46 +421,71 @@ export function AdminKatalogTab({
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-          {filteredUnits.map((unit) => (
-            <div
-              key={unit.id}
-              onClick={() => onSelectUnit(unit)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelectUnit(unit);
-                }
-              }}
-              className="apple-card flex flex-col justify-between rounded-2xl sm:rounded-[28px] bg-white p-3 sm:p-5 cursor-pointer"
-            >
-              <div>
-                {/* Top Badge & Battery */}
-                <div className="flex items-center justify-between gap-1.5 mb-2">
-                  {unit.highlight_badge ? (
-                    <span className="inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 text-[8.5px] sm:text-[10px] font-bold uppercase tracking-wider bg-[#0071E3] text-white truncate max-w-[62%]">
-                      {unit.highlight_badge}
+          {filteredUnits.map((unit) => {
+            const hasDiscount = Boolean(
+              unit.has_active_promo ||
+                (unit.discount_percent && unit.discount_percent > 0)
+            );
+            const displayBadge =
+              unit.highlight_badge ||
+              (unit.discount_percent && unit.discount_percent > 0
+                ? `DISKON ${unit.discount_percent}%`
+                : null);
+            const branchLabel =
+              unit.branches?.nama_cabang || unit.branches?.kota || "";
+
+            return (
+              <div
+                key={unit.id}
+                onClick={() => onSelectUnit(unit)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectUnit(unit);
+                  }
+                }}
+                className={`group flex flex-col overflow-hidden rounded-2xl sm:rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 ${
+                  hasDiscount ? "apple-card-promo" : "apple-card bg-white"
+                }`}
+              >
+                {/* Full-Bleed Tall Product Image Area (Zero Padding) + Top Overlay Badges */}
+                <div
+                  className={`relative flex h-44 sm:h-[255px] w-full items-center justify-center overflow-hidden p-0 ${
+                    unit.image_url
+                      ? "catalog-photo-stage"
+                      : hasDiscount
+                      ? "bg-white/70"
+                      : "bg-[#F5F5F7]"
+                  }`}
+                >
+                  <div className="pointer-events-none absolute top-2 sm:top-3 inset-x-2 sm:inset-x-3 z-10 flex items-center justify-between gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-full px-2 sm:px-3 py-0.5 sm:py-1 text-[8.5px] sm:text-[10.5px] font-semibold tracking-wide truncate max-w-[52%] ${
+                        unit.status === "perawatan"
+                          ? "catalog-badge-amber"
+                          : unit.status === "nonaktif"
+                          ? "catalog-badge-red"
+                          : displayBadge
+                          ? "catalog-badge-promo-blue uppercase"
+                          : "catalog-badge-status-blue"
+                      }`}
+                    >
+                      {unit.status !== "aktif"
+                        ? unit.status === "perawatan"
+                          ? "Perawatan"
+                          : "Nonaktif"
+                        : displayBadge || "Tersedia"}
                     </span>
-                  ) : (
-                    <span />
-                  )}
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10.5px] font-semibold text-[#1D1D1F] shrink-0">
-                    <BatteryIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3]" />
-                    <span>{unit.battery_health}</span>
-                  </span>
-                </div>
 
-                {/* Title & Color subtitle */}
-                <h3 className="text-[13.5px] sm:text-[18px] font-bold text-[#1D1D1F] leading-snug truncate">
-                  {unit.nama_unit}
-                </h3>
-                <p className="text-[10px] sm:text-[11.5px] text-[#86868B] truncate">
-                  {unit.warna} • {unit.branches?.kota || "Aceh"}
-                </p>
+                    {branchLabel && (
+                      <span className="catalog-badge-branch inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10px] font-medium max-w-[48%] truncate">
+                        {branchLabel}
+                      </span>
+                    )}
+                  </div>
 
-                {/* Visual */}
-                <div className="my-2.5 sm:my-4 flex h-28 sm:h-44 items-center justify-center rounded-xl sm:rounded-2xl bg-[#F5F5F7] p-2.5 sm:p-4">
                   <IphoneVisual
                     model={unit.tipe || unit.nama_unit}
                     colorName={unit.warna}
@@ -471,91 +496,78 @@ export function AdminKatalogTab({
                   />
                 </div>
 
-                {/* Spec Chips */}
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="rounded-md sm:rounded-lg bg-[#F5F5F7] px-2 sm:px-2.5 py-0.5 sm:py-1 text-[9.5px] sm:text-[11px] font-bold text-[#1D1D1F]">
-                      {unit.storage}
-                    </span>
-                    <span className="hidden sm:inline-block rounded-lg bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-medium text-[#6E6E73]">
-                      {unit.tipe}
-                    </span>
+                {/* Bottom Details & Price Area */}
+                <div className="flex flex-1 flex-col justify-between p-3 sm:p-5">
+                  <div>
+                    <p className="text-[9.5px] sm:text-[11px] font-medium text-[#6E6E73] truncate mb-0.5 sm:mb-1">
+                      {unit.storage} • BH {unit.battery_health}
+                      {unit.warna ? ` • ${unit.warna}` : ""}
+                    </p>
+                    <h3 className="text-[14px] sm:text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors truncate">
+                      {unit.nama_unit}
+                    </h3>
+                    {unit.deskripsi && (
+                      <p className="mt-1 line-clamp-2 text-[10.5px] sm:text-[12.5px] leading-relaxed text-[#6E6E73]">
+                        {unit.deskripsi}
+                      </p>
+                    )}
                   </div>
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-0.5 text-[9px] sm:text-[10.5px] font-bold border ${
-                      unit.status === "perawatan"
-                        ? "bg-amber-50 text-amber-700 border-amber-200/80"
-                        : unit.status === "nonaktif"
-                        ? "bg-red-50 text-red-700 border-red-200/80"
-                        : "bg-emerald-50 text-emerald-700 border-emerald-200/70"
+
+                  {/* Price & Action */}
+                  <div
+                    className={`mt-3 sm:mt-5 pt-2.5 sm:pt-4 border-t ${
+                      hasDiscount
+                        ? "border-[#0071E3]/15"
+                        : "border-[#F5F5F7]"
                     }`}
                   >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        unit.status === "perawatan"
-                          ? "bg-amber-500"
-                          : unit.status === "nonaktif"
-                          ? "bg-red-500"
-                          : "bg-emerald-500"
-                      }`}
-                    />
-                    {unit.status === "aktif"
-                      ? "Siap"
-                      : unit.status === "perawatan"
-                      ? "Perawatan"
-                      : "Nonaktif"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Price & Action */}
-              <div className="mt-3 sm:mt-5 pt-2.5 sm:pt-3.5 border-t border-[#F5F5F7] flex items-end justify-between gap-2">
-                <div className="min-w-0">
-                  {unit.original_price_per_day &&
-                  unit.price_per_day &&
-                  unit.original_price_per_day > unit.price_per_day ? (
-                    <div className="flex flex-wrap items-center gap-1 mb-0.5">
-                      <span className="text-[9.5px] sm:text-[11px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
-                        {formatRupiah(unit.original_price_per_day)}
+                    {unit.original_price_per_day &&
+                    unit.price_per_day &&
+                    unit.original_price_per_day > unit.price_per_day ? (
+                      <div className="flex flex-wrap items-center gap-1 mb-0.5">
+                        <span className="text-[9.5px] sm:text-[11.5px] font-medium line-through decoration-[#86868B]/80 text-[#86868B]">
+                          {formatRupiah(unit.original_price_per_day)}
+                        </span>
+                        {unit.discount_percent && (
+                          <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[8.5px] sm:text-[10px] font-bold text-[#0071E3]">
+                            -{unit.discount_percent}%
+                          </span>
+                        )}
+                      </div>
+                    ) : null}
+                    <div className="mb-2.5 sm:mb-3.5 flex flex-wrap items-baseline gap-1">
+                      <span
+                        className={`text-[14px] sm:text-[21px] font-bold tracking-tight truncate ${
+                          hasDiscount ? "text-[#0071E3]" : "text-[#1D1D1F]"
+                        }`}
+                      >
+                        {unit.price_per_day
+                          ? formatRupiah(unit.price_per_day)
+                          : "Belum Diatur"}
                       </span>
-                      {unit.discount_percent && (
-                        <span className="rounded-full bg-[#E8F2FF] px-1.5 py-0.5 text-[8.5px] sm:text-[9.5px] font-bold text-[#0071E3]">
-                          -{unit.discount_percent}%
+                      {unit.price_per_day && (
+                        <span className="text-[9.5px] sm:text-[11.5px] text-[#86868B]">
+                          / {unit.display_variant_name || "hari"}
                         </span>
                       )}
                     </div>
-                  ) : (
-                    <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
-                      TARIF SEWA
-                    </p>
-                  )}
-                  <div className="flex flex-wrap items-baseline gap-1">
-                    <span className="text-[13px] sm:text-[18px] font-bold text-[#1D1D1F] truncate">
-                      {unit.price_per_day
-                        ? formatRupiah(unit.price_per_day)
-                        : "Belum Diatur"}
-                    </span>
-                    {unit.price_per_day && (
-                      <span className="text-[9.5px] sm:text-[11px] text-[#86868B]">
-                        / {unit.display_variant_name || "hari"}
-                      </span>
-                    )}
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectUnit(unit);
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#0071E3] hover:bg-[#0077ED] py-2 sm:py-2.5 text-[11px] sm:text-[13px] font-semibold text-white transition-all cursor-pointer"
+                    >
+                      <span>Lihat Detail Unit</span>
+                      <span>→</span>
+                    </button>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectUnit(unit);
-                  }}
-                  className="hidden sm:inline-flex shrink-0 rounded-full bg-[#F5F5F7] hover:bg-[#0071E3] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-white transition-colors cursor-pointer"
-                >
-                  Detail →
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

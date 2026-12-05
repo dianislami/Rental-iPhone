@@ -457,8 +457,14 @@ function DetailUnitContent() {
     `Unit resmi ${unit.nama_unit} kapasitas ${unit.storage} warna ${unit.warna} dengan kondisi baterai ${unit.battery_health}. Siap diambil di ${branchName}, ${branchKota}.`;
 
   const studioCard = (
-    <div className="apple-card rounded-[28px] bg-white p-5 sm:p-6">
-      <div className="relative rounded-2xl bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF] p-6 h-72 sm:h-80 flex items-center justify-center overflow-hidden">
+    <div className="apple-card overflow-hidden rounded-[28px] bg-white p-0">
+      <div
+        className={`relative h-80 sm:h-[380px] w-full flex items-center justify-center overflow-hidden p-0 ${
+          unit.image_url
+            ? "catalog-photo-stage"
+            : "bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF]"
+        }`}
+      >
         <IphoneVisual
           model={unit.tipe || unit.nama_unit}
           colorName={unit.warna}
@@ -468,12 +474,12 @@ function DetailUnitContent() {
           className="h-full w-full"
         />
 
-        <div className="absolute bottom-3.5 right-3.5 inline-flex items-center gap-2 rounded-full bg-white/85 backdrop-blur-md px-3.5 py-1.5 shadow-[0_6px_20px_rgba(0,0,0,0.07)] border border-white/90">
+        <div className="catalog-badge-branch absolute bottom-3.5 right-3.5 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5">
           <span
-            className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/15 shadow-inner ring-2 ring-white/80"
+            className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/50 shadow-inner"
             style={{ backgroundColor: unitColorHex }}
           />
-          <span className="text-[12px] font-semibold text-[#1D1D1F]">
+          <span className="text-[12px] font-semibold">
             {unit.warna}
           </span>
         </div>

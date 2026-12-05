@@ -2973,7 +2973,11 @@ export function IphoneCatalogDetailModal({
         <div className="flex-1 overflow-y-auto custom-scrollbar px-6 sm:px-8 py-5 space-y-6">
           {/* Top Product Hero Preview */}
           <div className="rounded-3xl bg-[#F5F5F7] p-5 flex flex-col sm:flex-row items-center gap-6 border border-[#D2D2D7]/50">
-            <div className="h-44 w-44 shrink-0 rounded-2xl bg-white p-4 flex items-center justify-center border border-[#D2D2D7]/60 shadow-2xs">
+            <div
+              className={`h-44 w-44 shrink-0 overflow-hidden rounded-2xl p-0 flex items-center justify-center border border-[#D2D2D7]/60 shadow-2xs ${
+                unit.image_url ? "catalog-photo-stage" : "bg-white"
+              }`}
+            >
               <IphoneVisual
                 model={unit.tipe || unit.nama_unit}
                 colorName={unit.warna}
