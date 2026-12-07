@@ -329,6 +329,231 @@ export function enrichIphoneUnit(
   };
 }
 
+export interface CatalogUnitGroup {
+  groupKey: string;
+  primaryUnit: IphoneUnit;
+  units: IphoneUnit[];
+  totalStock: number;
+  activeStock: number;
+  totalRentalCount: number;
+  uniqueColors: Array<{
+    warna: string;
+    colorHex: string;
+    unitId: string;
+  }>;
+  uniqueStorages: string[];
+}
+
+/**
+ * Kunci pengelompokan unit fisik dengan model & cabang yang sama
+ * (mis. 3 unit "iPhone 13" di Cabang Banda Aceh dengan warna/storage/BH berbeda & harga sama).
+ */
+export function getCatalogGroupKey(
+  unit: Pick<IphoneUnit, "branch_id" | "nama_unit">
+): string {
+  return `${unit.branch_id || "default"}::${(unit.nama_unit || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")}`;
+}
+
+/**
+ * Mengambil seluruh unit saudara (sibling) dengan model & cabang yang sama.
+ */
+export function findSiblingUnits(
+  target: Pick<IphoneUnit, "id" | "branch_id" | "nama_unit">,
+  allUnits: IphoneUnit[],
+  includeSelf = true
+): IphoneUnit[] {
+  const key = getCatalogGroupKey(target);
+  return allUnits
+    .filter(
+      (u) =>
+        getCatalogGroupKey(u) === key && (includeSelf || u.id !== target.id)
+    )
+    .sort((a, b) => {
+      const aActive = a.status === "aktif" ? 1 : 0;
+      const bActive = b.status === "aktif" ? 1 : 0;
+      if (bActive !== aActive) return bActive - aActive;
+      const orderDiff = (a.display_order || 0) - (b.display_order || 0);
+      if (orderDiff !== 0) return orderDiff;
+      return (a.created_at || "").localeCompare(b.created_at || "");
+    });
+}
+
+/**
+ * Mengelompokkan beberapa unit fisik bermodel sama pada cabang yang sama
+ * menjadi 1 kartu katalog dengan dukungan multi-warna, stok gabungan, & harga terbagi.
+ */
+export function groupCatalogUnits(units: IphoneUnit[]): CatalogUnitGroup[] {
+  const grouped = new Map<string, IphoneUnit[]>();
+
+  for (const unit of units) {
+    const key = getCatalogGroupKey(unit);
+    const list = grouped.get(key);
+    if (list) {
+      list.push(unit);
+    } else {
+      grouped.set(key, [unit]);
+    }
+  }
+
+  const results: CatalogUnitGroup[] = [];
+
+  for (const [groupKey, rawList] of grouped.entries()) {
+    const sortedUnits = [...rawList].sort((a, b) => {
+      const aActive = a.status === "aktif" ? 1 : 0;
+      const bActive = b.status === "aktif" ? 1 : 0;
+      if (bActive !== aActive) return bActive - aActive;
+
+      const aHasImg = a.image_url ? 1 : 0;
+      const bHasImg = b.image_url ? 1 : 0;
+      if (bHasImg !== aHasImg) return bHasImg - aHasImg;
+
+      const orderDiff = (a.display_order || 0) - (b.display_order || 0);
+      if (orderDiff !== 0) return orderDiff;
+
+      return (a.created_at || "").localeCompare(b.created_at || "");
+    });
+
+    // Jika ada sibling yang belum memiliki varian harga sendiri, warisi dari unit grup yang memiliki varian
+    const donorWithVariants =
+      sortedUnits.find((u) => (u.variants?.length || 0) > 0) || sortedUnits[0];
+
+    const normalizedUnits = sortedUnits.map((u) => {
+      if ((u.variants?.length || 0) > 0 || !donorWithVariants) return u;
+      return {
+        ...u,
+        variants: donorWithVariants.variants,
+        price_per_day: donorWithVariants.price_per_day,
+        original_price_per_day: donorWithVariants.original_price_per_day,
+        display_variant_name: donorWithVariants.display_variant_name,
+        discount_percent: donorWithVariants.discount_percent,
+        has_active_promo: donorWithVariants.has_active_promo,
+        highlight_badge: donorWithVariants.highlight_badge,
+      };
+    });
+
+    const totalRentalCount = normalizedUnits.reduce(
+      (sum, u) => sum + (Number(u.rental_count) || 0),
+      0
+    );
+
+    const activeStock = normalizedUnits.filter(
+      (u) => u.status === "aktif"
+    ).length;
+
+    const colorSeen = new Set<string>();
+    const uniqueColors: Array<{
+      warna: string;
+      colorHex: string;
+      unitId: string;
+    }> = [];
+    for (const u of normalizedUnits) {
+      const normColor = (u.warna || "").trim().toLowerCase();
+      if (normColor && !colorSeen.has(normColor)) {
+        colorSeen.add(normColor);
+        uniqueColors.push({
+          warna: u.warna,
+          colorHex: u.color_hex || getColorHex(u.warna),
+          unitId: u.id,
+        });
+      }
+    }
+
+    const storageSeen = new Set<string>();
+    const uniqueStorages: string[] = [];
+    for (const u of normalizedUnits) {
+      const st = (u.storage || "").trim();
+      if (st && !storageSeen.has(st.toLowerCase())) {
+        storageSeen.add(st.toLowerCase());
+        uniqueStorages.push(st);
+      }
+    }
+
+    const basePrimary = normalizedUnits[0];
+    const primaryUnit: IphoneUnit = {
+      ...basePrimary,
+      rental_count: totalRentalCount,
+      status: activeStock > 0 ? "aktif" : basePrimary.status,
+      availability_label:
+        activeStock > 0
+          ? "TERSEDIA"
+          : basePrimary.status === "perawatan"
+          ? "PERAWATAN"
+          : "NONAKTIF",
+    };
+
+    results.push({
+      groupKey,
+      primaryUnit,
+      units: normalizedUnits,
+      totalStock: normalizedUnits.length,
+      activeStock,
+      totalRentalCount,
+      uniqueColors,
+      uniqueStorages,
+    });
+  }
+
+  return results;
+}
+
+export function sortCatalogGroupsByMostBooked(
+  groups: CatalogUnitGroup[]
+): CatalogUnitGroup[] {
+  return [...groups].sort((a, b) => {
+    const aActive = a.activeStock > 0 ? 1 : 0;
+    const bActive = b.activeStock > 0 ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+
+    if (b.totalRentalCount !== a.totalRentalCount) {
+      return b.totalRentalCount - a.totalRentalCount;
+    }
+
+    const aPromo = a.primaryUnit.has_active_promo ? 1 : 0;
+    const bPromo = b.primaryUnit.has_active_promo ? 1 : 0;
+    if (bPromo !== aPromo) return bPromo - aPromo;
+
+    return (
+      (a.primaryUnit.display_order || 0) - (b.primaryUnit.display_order || 0)
+    );
+  });
+}
+
+export function sortCatalogGroupsByPopularAndPromo(
+  groups: CatalogUnitGroup[]
+): CatalogUnitGroup[] {
+  const scoreOf = (g: CatalogUnitGroup): number => {
+    const u = g.primaryUnit;
+    const hasPromo =
+      Boolean(u.has_active_promo) ||
+      Boolean(u.discount_percent && u.discount_percent > 0);
+    const discountBonus = hasPromo
+      ? 100 + Math.min(Number(u.discount_percent) || 0, 50)
+      : 0;
+    const popularityBonus = g.totalRentalCount * 30;
+    return discountBonus + popularityBonus;
+  };
+
+  return [...groups].sort((a, b) => {
+    const aActive = a.activeStock > 0 ? 1 : 0;
+    const bActive = b.activeStock > 0 ? 1 : 0;
+    if (bActive !== aActive) return bActive - aActive;
+
+    const diff = scoreOf(b) - scoreOf(a);
+    if (diff !== 0) return diff;
+
+    if (b.totalRentalCount !== a.totalRentalCount) {
+      return b.totalRentalCount - a.totalRentalCount;
+    }
+
+    return (
+      (a.primaryUnit.display_order || 0) - (b.primaryUnit.display_order || 0)
+    );
+  });
+}
+
 /**
  * Urutan Homepage ("Unit Paling Diminati"):
  * Unit aktif di atas perawatan -> jumlah pemesanan terbanyak -> diskon aktif -> display_order

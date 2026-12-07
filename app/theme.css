@@ -266,7 +266,9 @@ html.dark .bg-gradient-to-b.from-\[\#F5F5F7\] {
 /* Soft Blue Accent Surfaces */
 html[data-theme="dark"] .bg-\[\#E8F2FF\],
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/80,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/75,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/70,
+html[data-theme="dark"] .bg-\[\#E8F2FF\]\/65,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/60,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/50,
 html[data-theme="dark"] .bg-\[\#E8F2FF\]\/40,
@@ -274,7 +276,9 @@ html[data-theme="dark"] .bg-\[\#E8F2FF\]\/35,
 html[data-theme="dark"] .bg-\[\#F5F8FF\]\/70,
 html.dark .bg-\[\#E8F2FF\],
 html.dark .bg-\[\#E8F2FF\]\/80,
+html.dark .bg-\[\#E8F2FF\]\/75,
 html.dark .bg-\[\#E8F2FF\]\/70,
+html.dark .bg-\[\#E8F2FF\]\/65,
 html.dark .bg-\[\#E8F2FF\]\/60,
 html.dark .bg-\[\#E8F2FF\]\/50,
 html.dark .bg-\[\#E8F2FF\]\/40,
@@ -809,13 +813,26 @@ html.dark .hero-apple-stage .hero-cta-secondary:hover {
 
 /* =========================================================
    CATALOG FULL-BLEED PHOTO STAGE & FLOATING GLASS BADGES
-   Preserved cleanly across both Light Mode and Dark Mode
-   so product photos remain full-bleed & badges stay legible.
+   - Transparent PNGs (.iphone-stage-transparent):
+     Light Mode = pure white (#ffffff), Dark Mode = dark/black (#0b0d13)
+   - Opaque images keep their own detected background via inline style.
    ========================================================= */
-.catalog-photo-stage,
+.catalog-photo-stage {
+  background-color: #ffffff;
+}
+
 html[data-theme="dark"] .catalog-photo-stage,
 html.dark .catalog-photo-stage {
+  background-color: #0b0d13;
+}
+
+.iphone-stage-transparent {
   background-color: #ffffff !important;
+}
+
+html[data-theme="dark"] .iphone-stage-transparent,
+html.dark .iphone-stage-transparent {
+  background-color: #0b0d13 !important;
 }
 
 .catalog-badge-status-blue,

@@ -15,12 +15,14 @@ import { Footer } from "@/components/public/Footer";
 import { CameraIcon } from "@/components/ui/Icons";
 import {
   Branch,
+  CatalogUnitGroup,
   IphoneUnit,
   PriceVariant,
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
-  sortUnitsByPopularAndPromo,
+  groupCatalogUnits,
+  sortCatalogGroupsByPopularAndPromo,
 } from "@/lib/public-data";
 import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
@@ -143,7 +145,7 @@ function CatalogContent() {
     { id: "Promo Diskon", label: "Promo Diskon" },
   ];
 
-  const filteredUnits = useMemo(() => {
+  const filteredGroups = useMemo<CatalogUnitGroup[]>(() => {
     const filtered = units.filter((unit) => {
       // Branch ID filter
       if (selectedBranchId) {
@@ -206,28 +208,38 @@ function CatalogContent() {
       return true;
     });
 
+    const grouped = groupCatalogUnits(filtered);
+
     if (sortBy === "popular") {
-      return sortUnitsByPopularAndPromo(filtered);
+      return sortCatalogGroupsByPopularAndPromo(grouped);
     }
 
-    return [...filtered].sort((a, b) => {
+    return [...grouped].sort((a, b) => {
+      const ua = a.primaryUnit;
+      const ub = b.primaryUnit;
       if (sortBy === "price_asc") {
         return (
-          (a.price_per_day ?? Number.MAX_SAFE_INTEGER) -
-          (b.price_per_day ?? Number.MAX_SAFE_INTEGER)
+          (ua.price_per_day ?? Number.MAX_SAFE_INTEGER) -
+          (ub.price_per_day ?? Number.MAX_SAFE_INTEGER)
         );
       }
       if (sortBy === "price_desc") {
-        return (b.price_per_day || 0) - (a.price_per_day || 0);
+        return (ub.price_per_day || 0) - (ua.price_per_day || 0);
       }
       if (sortBy === "battery") {
-        const bhA =
-          parseInt((a.battery_health || "").replace(/\D/g, ""), 10) || 0;
-        const bhB =
-          parseInt((b.battery_health || "").replace(/\D/g, ""), 10) || 0;
-        return bhB - bhA;
+        const maxBhA = Math.max(
+          ...a.units.map(
+            (u) => parseInt((u.battery_health || "").replace(/\D/g, ""), 10) || 0
+          )
+        );
+        const maxBhB = Math.max(
+          ...b.units.map(
+            (u) => parseInt((u.battery_health || "").replace(/\D/g, ""), 10) || 0
+          )
+        );
+        return maxBhB - maxBhA;
       }
-      return (a.display_order || 0) - (b.display_order || 0);
+      return (ua.display_order || 0) - (ub.display_order || 0);
     });
   }, [
     units,
@@ -450,7 +462,7 @@ function CatalogContent() {
                 </div>
               ))}
             </div>
-          ) : filteredUnits.length === 0 ? (
+          ) : filteredGroups.length === 0 ? (
             <div className="apple-card rounded-3xl bg-white p-12 text-center">
               <p className="text-lg font-bold text-[#1D1D1F]">
                 {units.length === 0
@@ -479,7 +491,8 @@ function CatalogContent() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredUnits.map((unit) => {
+              {filteredGroups.map((group) => {
+                const unit = group.primaryUnit;
                 const hasDiscount = Boolean(
                   unit.has_active_promo ||
                     (unit.discount_percent && unit.discount_percent > 0)
@@ -494,7 +507,7 @@ function CatalogContent() {
 
                 return (
                   <Link
-                    key={unit.id}
+                    key={group.groupKey}
                     href={`/katalog/${unit.id}`}
                     className={`group flex flex-col overflow-hidden rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 ${
                       hasDiscount ? "apple-card-promo" : "apple-card bg-white"
@@ -512,26 +525,34 @@ function CatalogContent() {
                     >
                       {/* Top-Left Status/Promo & Top-Right Branch Overlay Badges */}
                       <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
-                            unit.status === "perawatan"
-                              ? "catalog-badge-amber"
-                              : unit.status === "nonaktif"
-                              ? "catalog-badge-red"
-                              : displayBadge
-                              ? "catalog-badge-promo-blue uppercase"
-                              : "catalog-badge-status-blue"
-                          }`}
-                        >
-                          {unit.status !== "aktif"
-                            ? unit.availability_label || unit.status
-                            : displayBadge ||
-                              unit.availability_label ||
-                              "Tersedia"}
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
+                              unit.status === "perawatan"
+                                ? "catalog-badge-amber"
+                                : unit.status === "nonaktif"
+                                ? "catalog-badge-red"
+                                : displayBadge
+                                ? "catalog-badge-promo-blue uppercase"
+                                : "catalog-badge-status-blue"
+                            }`}
+                          >
+                            {unit.status !== "aktif"
+                              ? unit.availability_label || unit.status
+                              : displayBadge ||
+                                unit.availability_label ||
+                                "Tersedia"}
+                          </span>
+
+                          {group.totalStock > 1 && (
+                            <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold shrink-0">
+                              {group.totalStock} Unit
+                            </span>
+                          )}
+                        </div>
 
                         {branchLabel && (
-                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-medium max-w-[54%] truncate">
+                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-medium max-w-[46%] truncate">
                             {branchLabel}
                           </span>
                         )}
@@ -550,13 +571,32 @@ function CatalogContent() {
                     {/* Bottom Card Info, Price & CTA */}
                     <div className="flex flex-1 flex-col justify-between p-5">
                       <div>
-                        {/* Storage, Battery Health & Color Metadata */}
-                        <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#6E6E73] mb-1">
-                          <span className="truncate">
-                            {unit.storage} • BH {unit.battery_health}
-                            {unit.warna ? ` • ${unit.warna}` : ""}
-                          </span>
-                        </div>
+                        {/* Storage, Battery Health & Multi-Color Swatches */}
+                        {group.totalStock > 1 ? (
+                          <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[#6E6E73] mb-1.5">
+                            <span className="inline-flex items-center gap-1">
+                              {group.uniqueColors.slice(0, 5).map((c) => (
+                                <span
+                                  key={c.unitId}
+                                  title={c.warna}
+                                  className="h-3 w-3 rounded-full border border-black/20 shadow-inner"
+                                  style={{ backgroundColor: c.colorHex }}
+                                />
+                              ))}
+                            </span>
+                            <span className="truncate">
+                              {group.uniqueStorages.join(" / ")} •{" "}
+                              {group.totalStock} Pilihan Unit
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#6E6E73] mb-1">
+                            <span className="truncate">
+                              {unit.storage} • BH {unit.battery_health}
+                              {unit.warna ? ` • ${unit.warna}` : ""}
+                            </span>
+                          </div>
+                        )}
 
                         {/* Unit Title */}
                         <h2 className="text-[20px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">

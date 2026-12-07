@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/Icons";
 import {
   formatRupiah,
+  getCatalogGroupKey,
   getColorHex,
   getEffectivePrice,
   getPromoStatus,
@@ -254,6 +255,8 @@ interface DraftVariant {
 interface IphoneUnitModalProps {
   open: boolean;
   initialUnit: IphoneUnit | null;
+  cloneFromUnit?: IphoneUnit | null;
+  allUnits?: IphoneUnit[];
   branches: Branch[];
   defaultBranchId?: string;
   existingVariants: PriceVariant[];
@@ -334,7 +337,7 @@ export function IphoneUnitModal(props: IphoneUnitModalProps) {
   if (!props.open) return null;
   return (
     <IphoneUnitModalInner
-      key={`${props.initialUnit?.id || "new-unit"}-${props.defaultBranchId || ""}`}
+      key={`${props.initialUnit?.id || "new-unit"}-${props.cloneFromUnit?.id || ""}-${props.defaultBranchId || ""}`}
       {...props}
     />
   );
@@ -342,6 +345,8 @@ export function IphoneUnitModal(props: IphoneUnitModalProps) {
 
 function IphoneUnitModalInner({
   initialUnit,
+  cloneFromUnit = null,
+  allUnits = [],
   branches,
   defaultBranchId,
   existingVariants,
@@ -352,19 +357,37 @@ function IphoneUnitModalInner({
     IPHONE_MODEL_SPECS.find((s) => s.model === "iPhone 16") ||
     IPHONE_MODEL_SPECS[0];
 
+  const sourceUnit = initialUnit || cloneFromUnit;
+
+  // Jika menambah stok baru dari unit yang sudah ada, pilihkan warna lain yang belum terpakai bila tersedia
+  const initialCloneColor = (() => {
+    if (initialUnit) return initialUnit.warna;
+    if (!cloneFromUnit) return defaultSpec.colors[0];
+    const spec = IPHONE_MODEL_SPECS.find(
+      (s) => s.model.toLowerCase() === (cloneFromUnit.tipe || "").toLowerCase()
+    );
+    if (!spec) return cloneFromUnit.warna;
+    const siblingKey = getCatalogGroupKey(cloneFromUnit);
+    const usedColors = new Set(
+      allUnits
+        .filter((u) => getCatalogGroupKey(u) === siblingKey)
+        .map((u) => (u.warna || "").trim().toLowerCase())
+    );
+    const unused = spec.colors.find((c) => !usedColors.has(c.toLowerCase()));
+    return unused || spec.colors[0] || cloneFromUnit.warna;
+  })();
+
   const [branchId, setBranchId] = useState(
-    () => initialUnit?.branch_id || defaultBranchId || branches[0]?.id || ""
+    () => sourceUnit?.branch_id || defaultBranchId || branches[0]?.id || ""
   );
   const [namaUnit, setNamaUnit] = useState(
-    () => initialUnit?.nama_unit || defaultSpec.model
+    () => sourceUnit?.nama_unit || defaultSpec.model
   );
-  const [tipe, setTipe] = useState(() => initialUnit?.tipe || defaultSpec.model);
+  const [tipe, setTipe] = useState(() => sourceUnit?.tipe || defaultSpec.model);
   const [storage, setStorage] = useState(
-    () => initialUnit?.storage || defaultSpec.storages[0]
+    () => sourceUnit?.storage || defaultSpec.storages[0]
   );
-  const [warna, setWarna] = useState(
-    () => initialUnit?.warna || defaultSpec.colors[0]
-  );
+  const [warna, setWarna] = useState(() => initialCloneColor);
   const [batteryHealth, setBatteryHealth] = useState(
     () => initialUnit?.battery_health || "100%"
   );
@@ -372,7 +395,7 @@ function IphoneUnitModalInner({
     () => initialUnit?.status || "aktif"
   );
   const [displayOrder, setDisplayOrder] = useState<number>(
-    () => initialUnit?.display_order || 0
+    () => sourceUnit?.display_order || 0
   );
   const [imageUrl, setImageUrl] = useState(() => initialUnit?.image_url || "");
   const [uploadedFileName, setUploadedFileName] = useState(() =>
@@ -382,17 +405,18 @@ function IphoneUnitModalInner({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [deskripsi, setDeskripsi] = useState(
     () =>
-      initialUnit?.deskripsi ||
+      sourceUnit?.deskripsi ||
       "iPhone pilihan dengan desain premium dan performa optimal. Dilengkapi kamera berkualitas tinggi untuk mengabadikan setiap momen, serta siap digunakan untuk berbagai kebutuhan. Informasi kondisi, spesifikasi, dan kelengkapan unit tersedia pada detail perangkat."
   );
 
-  // Price variants state
+  // Price variants state (otomatis mewarisi harga jika sedang menambah stok dari unit sejenis)
   const [unitVariants, setUnitVariants] = useState<DraftVariant[]>(() => {
-    if (initialUnit) {
-      return existingVariants
-        .filter((v) => v.iphone_id === initialUnit.id)
+    const donorId = initialUnit?.id || cloneFromUnit?.id;
+    if (donorId) {
+      const donorVars = existingVariants
+        .filter((v) => v.iphone_id === donorId)
         .map((v) => ({
-          id: v.id,
+          id: initialUnit ? v.id : undefined,
           nama_varian: v.nama_varian,
           harga: String(v.harga),
           harga_promo: v.harga_promo ? String(v.harga_promo) : "",
@@ -402,6 +426,9 @@ function IphoneUnitModalInner({
           promo_description: v.promo_description || "",
           is_active: v.is_active,
         }));
+      if (donorVars.length > 0 || initialUnit) {
+        return donorVars;
+      }
     }
     return [
       {
@@ -416,6 +443,49 @@ function IphoneUnitModalInner({
       },
     ];
   });
+  const [syncSharedPricing, setSyncSharedPricing] = useState<boolean>(true);
+  const [hasEditedDraftVariants, setHasEditedDraftVariants] =
+    useState<boolean>(false);
+
+  // Deteksi seluruh unit saudara (model/nama sama di cabang yang sama)
+  const siblingUnits = useMemo(() => {
+    if (!branchId || !namaUnit.trim()) return [];
+    const key = getCatalogGroupKey({
+      branch_id: branchId,
+      nama_unit: namaUnit,
+    });
+    return allUnits.filter(
+      (u) =>
+        getCatalogGroupKey(u) === key &&
+        (!initialUnit || u.id !== initialUnit.id)
+    );
+  }, [allUnits, branchId, namaUnit, initialUnit]);
+
+  const siblingDonorVariants = useMemo(() => {
+    for (const sib of siblingUnits) {
+      const vars = existingVariants.filter((v) => v.iphone_id === sib.id);
+      if (vars.length > 0) return vars;
+    }
+    return [];
+  }, [siblingUnits, existingVariants]);
+
+  function copyPricingFromSiblings() {
+    if (siblingDonorVariants.length === 0) return;
+    setUnitVariants(
+      siblingDonorVariants.map((v) => ({
+        id: undefined,
+        nama_varian: v.nama_varian,
+        harga: String(v.harga),
+        harga_promo: v.harga_promo ? String(v.harga_promo) : "",
+        promo_start: v.promo_start || "",
+        promo_end: v.promo_end || "",
+        badge: v.badge || "",
+        promo_description: v.promo_description || "",
+        is_active: v.is_active,
+      }))
+    );
+    setHasEditedDraftVariants(true);
+  }
   const [editingVariantIdx, setEditingVariantIdx] = useState<number | null>(
     null
   );
@@ -547,6 +617,37 @@ function IphoneUnitModalInner({
     }
 
     handleAutoLabel(newModel);
+
+    // Jika sedang menambah unit baru dan model ini sudah ada di cabang yang sama, otomatis samakan harga sewa bila user belum mengubah varian
+    if (!initialUnit && !cloneFromUnit && !hasEditedDraftVariants && branchId) {
+      const nextKey = getCatalogGroupKey({
+        branch_id: branchId,
+        nama_unit: newModel.trim(),
+      });
+      const existingSib = allUnits.find(
+        (u) => getCatalogGroupKey(u) === nextKey
+      );
+      if (existingSib) {
+        const sibVars = existingVariants.filter(
+          (v) => v.iphone_id === existingSib.id
+        );
+        if (sibVars.length > 0) {
+          setUnitVariants(
+            sibVars.map((v) => ({
+              id: undefined,
+              nama_varian: v.nama_varian,
+              harga: String(v.harga),
+              harga_promo: v.harga_promo ? String(v.harga_promo) : "",
+              promo_start: v.promo_start || "",
+              promo_end: v.promo_end || "",
+              badge: v.badge || "",
+              promo_description: v.promo_description || "",
+              is_active: v.is_active,
+            }))
+          );
+        }
+      }
+    }
   }
 
   function handleImageFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -789,6 +890,51 @@ function IphoneUnitModalInner({
                 : item
             )
           );
+          // Sinkronkan perubahan harga ke seluruh unit saudara (model sama di cabang yang sama) jika diaktifkan
+          if (syncSharedPricing && siblingUnits.length > 0) {
+            const oldNameNorm = target.nama_varian.trim().toLowerCase();
+            await Promise.all(
+              siblingUnits.map(async (sib) => {
+                const matchedSibVar = existingVariants.find(
+                  (ev) =>
+                    ev.iphone_id === sib.id &&
+                    ev.nama_varian.trim().toLowerCase() === oldNameNorm
+                );
+                if (matchedSibVar) {
+                  await fetch(`/api/price-variants/${matchedSibVar.id}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      nama_varian: newVarName.trim(),
+                      harga: parsedHarga,
+                      harga_promo: parsedPromo,
+                      promo_start: parsedPromo ? newVarStart : null,
+                      promo_end: parsedPromo ? newVarEnd : null,
+                      badge: finalBadge || null,
+                      promo_description: newVarDesc.trim() || null,
+                      is_active: target.is_active,
+                    }),
+                  });
+                } else {
+                  await fetch("/api/price-variants", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      iphone_id: sib.id,
+                      nama_varian: newVarName.trim(),
+                      harga: parsedHarga,
+                      harga_promo: parsedPromo,
+                      promo_start: parsedPromo ? newVarStart : null,
+                      promo_end: parsedPromo ? newVarEnd : null,
+                      badge: finalBadge || null,
+                      promo_description: newVarDesc.trim() || null,
+                      is_active: target.is_active,
+                    }),
+                  });
+                }
+              })
+            );
+          }
           onSaved();
         } catch {
           setError("Gagal menghubungi server saat memperbarui varian harga.");
@@ -844,6 +990,52 @@ function IphoneUnitModalInner({
           setError(json.message || "Gagal menambahkan varian harga.");
           return;
         }
+        // Sinkronkan varian harga baru ke seluruh unit saudara jika diaktifkan
+        if (syncSharedPricing && siblingUnits.length > 0) {
+          const newNameNorm = newVarName.trim().toLowerCase();
+          await Promise.all(
+            siblingUnits.map(async (sib) => {
+              const existingMatch = existingVariants.find(
+                (ev) =>
+                  ev.iphone_id === sib.id &&
+                  ev.nama_varian.trim().toLowerCase() === newNameNorm
+              );
+              if (existingMatch) {
+                await fetch(`/api/price-variants/${existingMatch.id}`, {
+                  method: "PATCH",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    nama_varian: newVarName.trim(),
+                    harga: parsedHarga,
+                    harga_promo: parsedPromo,
+                    promo_start: parsedPromo ? newVarStart : null,
+                    promo_end: parsedPromo ? newVarEnd : null,
+                    badge: finalBadge || null,
+                    promo_description: newVarDesc.trim() || null,
+                    is_active: true,
+                  }),
+                });
+              } else {
+                await fetch("/api/price-variants", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    iphone_id: sib.id,
+                    nama_varian: newVarName.trim(),
+                    harga: parsedHarga,
+                    harga_promo: parsedPromo,
+                    promo_start: parsedPromo ? newVarStart : null,
+                    promo_end: parsedPromo ? newVarEnd : null,
+                    badge: finalBadge || null,
+                    promo_description: newVarDesc.trim() || null,
+                    is_active: true,
+                  }),
+                });
+              }
+            })
+          );
+        }
+
         setUnitVariants((prev) => [
           ...prev,
           {
@@ -910,6 +1102,24 @@ function IphoneUnitModalInner({
           setError(json.message || "Gagal menghapus varian harga.");
           setConfirmDeleteVariantIdx(null);
           return;
+        }
+        // Hapus juga varian bernama sama di unit saudara jika sinkronisasi harga aktif
+        if (syncSharedPricing && siblingUnits.length > 0) {
+          const targetNorm = target.nama_varian.trim().toLowerCase();
+          await Promise.all(
+            siblingUnits.map(async (sib) => {
+              const sibMatch = existingVariants.find(
+                (ev) =>
+                  ev.iphone_id === sib.id &&
+                  ev.nama_varian.trim().toLowerCase() === targetNorm
+              );
+              if (sibMatch) {
+                await fetch(`/api/price-variants/${sibMatch.id}`, {
+                  method: "DELETE",
+                });
+              }
+            })
+          );
         }
         onSaved();
       } catch {
@@ -1026,7 +1236,11 @@ function IphoneUnitModalInner({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg sm:text-xl font-bold text-[#1D1D1F]">
-                  {initialUnit ? "Edit Unit iPhone" : "Tambah Unit iPhone Baru"}
+                  {initialUnit
+                    ? "Edit Unit iPhone"
+                    : cloneFromUnit
+                    ? `Tambah Stok Unit: ${cloneFromUnit.nama_unit}`
+                    : "Tambah Unit iPhone Baru"}
                 </h2>
               </div>
             </div>
@@ -1295,7 +1509,7 @@ function IphoneUnitModalInner({
 
           {/* SECTION 02: STRUKTUR VARIAN HARGA SEWA MULTI-TIER */}
           <div className="pt-5 border-t border-[#F5F5F7] space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#E8F2FF] text-[11px] font-bold text-[#0071E3]">
                   02
@@ -1304,7 +1518,64 @@ function IphoneUnitModalInner({
                   Harga Sewa
                 </h3>
               </div>
+              {siblingUnits.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-3 py-1 text-[10.5px] font-bold text-[#0071E3]">
+                  Total {siblingUnits.length + 1} Stok {namaUnit.trim()} di
+                  Cabang Ini
+                </span>
+              )}
             </div>
+
+            {/* Banner Multi-Unit Shared Pricing */}
+            {siblingUnits.length > 0 && (
+              <div className="rounded-2xl bg-[#E8F2FF]/65 border border-[#0071E3]/20 p-3.5 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="text-[11.5px] text-[#1D1D1F] leading-relaxed">
+                    <p className="font-bold text-[#0071E3]">
+                      Unit Model Sama
+                    </p>
+                    <p className="text-[#6E6E73] text-[11px] mt-0.5">
+                      Unit sejenis:{" "}
+                      {siblingUnits
+                        .slice(0, 4)
+                        .map(
+                          (s) =>
+                            `${s.warna} (${s.storage}, BH ${s.battery_health})`
+                        )
+                        .join(" • ")}
+                      {siblingUnits.length > 4
+                        ? ` +${siblingUnits.length - 4} lainnya`
+                        : ""}
+                      . Di katalog publik, seluruh unit ini digabung dalam 1
+                      kartu dengan pilihan warna/foto dan kalender masing-masing.
+                    </p>
+                  </div>
+                  {!initialUnit && siblingDonorVariants.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={copyPricingFromSiblings}
+                      className="shrink-0 self-start sm:self-center rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-3.5 py-1.5 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      Samakan Harga Unit Lain
+                    </button>
+                  )}
+                </div>
+
+                <label className="flex items-center gap-2 text-[11.5px] font-semibold text-[#1D1D1F] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={syncSharedPricing}
+                    onChange={(e) => setSyncSharedPricing(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#0071E3] cursor-pointer"
+                  />
+                  <span>
+                    Samakan perubahan harga &amp; promo ke seluruh{" "}
+                    {siblingUnits.length + 1} unit &ldquo;{namaUnit.trim()}
+                    &rdquo; di cabang ini
+                  </span>
+                </label>
+              </div>
+            )}
 
             {unitVariants.length > 0 && (
               <div className="space-y-2">
@@ -2296,8 +2567,9 @@ function RentalModalInner({
                   icon={<SmartphoneIcon className="h-4 w-4" />}
                   options={availableUnitsForBranch.map((u) => ({
                     value: u.id,
-                    label: u.nama_unit,
-                    sublabel: `${u.storage} • ${u.warna}`,
+                    label: `${u.nama_unit} (${u.warna})`,
+                    sublabel: `${u.storage} • BH ${u.battery_health}`,
+                    colorHex: getColorHex(u.warna),
                   }))}
                 />
               </div>

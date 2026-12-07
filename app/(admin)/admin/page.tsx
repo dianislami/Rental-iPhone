@@ -43,6 +43,7 @@ import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
+  getCatalogGroupKey,
   getColorHex,
 } from "@/lib/public-data";
 import {
@@ -126,6 +127,7 @@ function AdminConsoleContent() {
 
   const [unitModalOpen, setUnitModalOpen] = useState(false);
   const [editingUnit, setEditingUnit] = useState<IphoneUnit | null>(null);
+  const [cloningUnit, setCloningUnit] = useState<IphoneUnit | null>(null);
   const [viewingCatalogUnit, setViewingCatalogUnit] =
     useState<IphoneUnit | null>(null);
 
@@ -1791,6 +1793,7 @@ function AdminConsoleContent() {
                     type="button"
                     onClick={() => {
                       setEditingUnit(null);
+                      setCloningUnit(null);
                       setUnitModalOpen(true);
                     }}
                     className="mt-2 lg:mt-0 self-start lg:self-center inline-flex items-center gap-1 lg:gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 lg:px-6 py-2 lg:py-3 text-[11px] lg:text-[13px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all"
@@ -1875,13 +1878,20 @@ function AdminConsoleContent() {
                       ) : (
                         paginatedUnits.map((u) => {
                           const isRented = activeRentedIphoneIds.has(u.id);
+                          const sameModelUnits = iphones.filter(
+                            (other) =>
+                              getCatalogGroupKey(other) ===
+                              getCatalogGroupKey(u)
+                          );
+                          const groupIndex =
+                            sameModelUnits.findIndex((x) => x.id === u.id) + 1;
                           return (
                             <tr
                               key={u.id}
                               className="hover:bg-[#F5F5F7]/50 transition-colors"
                             >
                               <td className="py-3.5 px-5">
-                                <div className="h-12 w-12 rounded-xl bg-[#F5F5F7] p-1.5 flex items-center justify-center">
+                                <div className="h-12 w-12 overflow-hidden rounded-xl bg-[#F5F5F7] p-0 flex items-center justify-center">
                                   <IphoneVisual
                                     model={u.tipe || u.nama_unit}
                                     colorName={u.warna}
@@ -1894,9 +1904,16 @@ function AdminConsoleContent() {
                               </td>
 
                               <td className="py-3.5 px-4">
-                                <p className="font-bold text-[#1D1D1F]">
-                                  {u.nama_unit}
-                                </p>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="font-bold text-[#1D1D1F]">
+                                    {u.nama_unit}
+                                  </p>
+                                  {sameModelUnits.length > 1 && (
+                                    <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[9.5px] font-bold text-[#0071E3]">
+                                      Unit {groupIndex}/{sameModelUnits.length}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
 
                               <td className="py-3.5 px-4 font-medium text-[#6E6E73]">
@@ -1976,6 +1993,20 @@ function AdminConsoleContent() {
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      setEditingUnit(null);
+                                      setCloningUnit(u);
+                                      setUnitModalOpen(true);
+                                    }}
+                                    title="Tambah Stok Unit Sama (Harga Sama, Spesifikasi Beda)"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-[#E8F2FF] hover:bg-[#0071E3] px-2 py-1.5 text-[10.5px] font-bold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                                  >
+                                    <PlusIcon className="h-3 w-3" />
+                                    <span>Stok</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCloningUnit(null);
                                       setEditingUnit(u);
                                       setUnitModalOpen(true);
                                     }}
@@ -2751,12 +2782,17 @@ function AdminConsoleContent() {
       <IphoneUnitModal
         open={unitModalOpen}
         initialUnit={editingUnit}
+        cloneFromUnit={cloningUnit}
+        allUnits={iphones}
         branches={branches}
         defaultBranchId={
           selectedHubBranchId !== "all" ? selectedHubBranchId : undefined
         }
         existingVariants={priceVariants}
-        onClose={() => setUnitModalOpen(false)}
+        onClose={() => {
+          setUnitModalOpen(false);
+          setCloningUnit(null);
+        }}
         onSaved={() => {
           showToast("✓ Data unit iPhone & varian harga berhasil disimpan.");
           fetchAllAdminData();

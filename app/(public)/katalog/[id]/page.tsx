@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import Link from "next/link";
@@ -21,6 +22,7 @@ import {
   PriceVariant,
   enrichBranchWithUnits,
   enrichIphoneUnit,
+  findSiblingUnits,
   formatRupiah,
   getColorHex,
   getEffectivePrice,
@@ -95,25 +97,42 @@ function formatFullIndonesianDate(key: string, todayKey: string): string {
   return `${dayName}, ${dateNum} ${monthShort} ${year}`;
 }
 
+type BookedSlot = {
+  id: string;
+  tanggal_pengambilan: string;
+  tanggal_pengembalian: string;
+  status_sewa: "terjadwal" | "sedang_disewa";
+};
+
 function DetailUnitContent() {
   const params = useParams<{ id: string }>();
   const unitId = params?.id || "";
   const { waLink } = useContactPhone();
 
-  const [unit, setUnit] = useState<IphoneUnit | null>(null);
+  const [groupUnits, setGroupUnits] = useState<IphoneUnit[]>([]);
+  const [selectedUnitIdx, setSelectedUnitIdx] = useState<number>(0);
   const [branch, setBranch] = useState<Branch | null>(null);
-  const [bookedSlots, setBookedSlots] = useState<
-    Array<{
-      id: string;
-      tanggal_pengambilan: string;
-      tanggal_pengembalian: string;
-      status_sewa: "terjadwal" | "sedang_disewa";
-    }>
-  >([]);
+  const [bookedSlotsByUnitId, setBookedSlotsByUnitId] = useState<
+    Record<string, BookedSlot[]>
+  >({});
   const [loading, setLoading] = useState<boolean>(true);
 
   const [selectedVariantIdx, setSelectedVariantIdx] = useState<number>(0);
   const [showMobileDesc, setShowMobileDesc] = useState<boolean>(false);
+  const [bookedDateHint, setBookedDateHint] = useState<string | null>(null);
+
+  // Touch swipe state untuk slider foto produk yang sinkron dengan warna/unit
+  const [slideDragX, setSlideDragX] = useState<number>(0);
+  const slideTouchStartX = useRef<number | null>(null);
+  const slideTouchStartY = useRef<number | null>(null);
+  const slideIsHorizontal = useRef<boolean>(false);
+
+  const unit: IphoneUnit | null =
+    groupUnits[selectedUnitIdx] || groupUnits[0] || null;
+  const bookedSlots = useMemo(
+    () => (unit ? bookedSlotsByUnitId[unit.id] || [] : []),
+    [unit, bookedSlotsByUnitId]
+  );
 
   // Monthly Calendar States (todayKey dari useSyncExternalStore — aman untuk Next.js 16 & React 19)
   const todayKey = useClientTodayKey();
@@ -132,38 +151,23 @@ function DetailUnitContent() {
         setLoading(true);
       }
       try {
-        const [
-          detailRes,
-          allIphonesRes,
-          variantsRes,
-          branchesRes,
-          availabilityRes,
-        ] = await Promise.all([
-          unitId
-            ? fetch(`/api/iphones/${unitId}`, { cache: "no-store" }).then((r) =>
-                r.ok ? r.json() : null
-              )
-            : Promise.resolve(null),
-          fetch("/api/iphones", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          fetch("/api/branches", { cache: "no-store" }).then((r) =>
-            r.ok ? r.json() : null
-          ),
-          unitId
-            ? fetch(`/api/iphones/${unitId}/availability`, {
-                cache: "no-store",
-              }).then((r) => (r.ok ? r.json() : null))
-            : Promise.resolve(null),
-        ]);
-
-        const loadedSlots = Array.isArray(availabilityRes?.data)
-          ? availabilityRes.data
-          : [];
-        setBookedSlots(loadedSlots);
+        const [detailRes, allIphonesRes, variantsRes, branchesRes] =
+          await Promise.all([
+            unitId
+              ? fetch(`/api/iphones/${unitId}`, { cache: "no-store" }).then(
+                  (r) => (r.ok ? r.json() : null)
+                )
+              : Promise.resolve(null),
+            fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+              r.ok ? r.json() : null
+            ),
+            fetch("/api/price-variants", { cache: "no-store" }).then((r) =>
+              r.ok ? r.json() : null
+            ),
+            fetch("/api/branches", { cache: "no-store" }).then((r) =>
+              r.ok ? r.json() : null
+            ),
+          ]);
 
         const allVariants: PriceVariant[] = Array.isArray(variantsRes?.data)
           ? variantsRes.data
@@ -175,43 +179,111 @@ function DetailUnitContent() {
           ? branchesRes.data
           : [];
 
+        const activeIphones = rawIphones.filter((u) => u.status !== "nonaktif");
         const enrichedBranches = rawBranches.map((b) =>
-          enrichBranchWithUnits(b, rawIphones)
+          enrichBranchWithUnits(b, activeIphones)
         );
 
         const targetRawUnit: IphoneUnit | null =
           detailRes?.success && detailRes.data
             ? detailRes.data
-            : rawIphones.find((u) => u.id === unitId) || rawIphones[0] || null;
+            : activeIphones.find((u) => u.id === unitId) ||
+              activeIphones[0] ||
+              null;
 
         if (targetRawUnit) {
-          const enriched = enrichIphoneUnit(targetRawUnit, allVariants);
-          setUnit(enriched);
+          // Cari semua unit saudara (model/nama sama di cabang yang sama, mis. 3 iPhone 13)
+          const rawSiblings = findSiblingUnits(
+            targetRawUnit,
+            activeIphones,
+            true
+          );
+          const effectiveRawGroup =
+            rawSiblings.length > 0 ? rawSiblings : [targetRawUnit];
+
+          const enrichedGroupBase = effectiveRawGroup.map((u) =>
+            enrichIphoneUnit(u, allVariants)
+          );
+
+          // Wariskan varian harga bila ada unit saudara yang belum punya varian sendiri
+          const donorWithVariants =
+            enrichedGroupBase.find((u) => (u.variants?.length || 0) > 0) ||
+            enrichedGroupBase[0];
+
+          const enrichedGroup = enrichedGroupBase.map((u) => {
+            if ((u.variants?.length || 0) > 0 || !donorWithVariants) return u;
+            return {
+              ...u,
+              variants: donorWithVariants.variants,
+              price_per_day: donorWithVariants.price_per_day,
+              original_price_per_day: donorWithVariants.original_price_per_day,
+              display_variant_name: donorWithVariants.display_variant_name,
+              discount_percent: donorWithVariants.discount_percent,
+              has_active_promo: donorWithVariants.has_active_promo,
+              highlight_badge: donorWithVariants.highlight_badge,
+            };
+          });
+
+          setGroupUnits(enrichedGroup);
 
           if (!silent) {
+            const initialIdx = enrichedGroup.findIndex(
+              (u) => u.id === targetRawUnit.id
+            );
+            setSelectedUnitIdx(initialIdx >= 0 ? initialIdx : 0);
+
             // Select primary variant (e.g. 1 Hari / 24 Jam or first active variant)
-            const vars = enriched.variants || [];
+            const vars = donorWithVariants?.variants || [];
             const preferredIdx = vars.findIndex(
               (v) =>
                 v.nama_varian.toLowerCase().includes("1 hari") ||
                 v.nama_varian.toLowerCase().includes("24 jam")
             );
             setSelectedVariantIdx(preferredIdx >= 0 ? preferredIdx : 0);
+          } else {
+            setSelectedUnitIdx((prev) =>
+              prev < enrichedGroup.length ? prev : 0
+            );
           }
 
+          // Ambil kalender ketersediaan untuk seluruh unit fisik di grup ini secara paralel
+          const availabilityEntries = await Promise.all(
+            enrichedGroup.map(async (u) => {
+              try {
+                const res = await fetch(`/api/iphones/${u.id}/availability`, {
+                  cache: "no-store",
+                });
+                const json = res.ok ? await res.json() : null;
+                const slots: BookedSlot[] = Array.isArray(json?.data)
+                  ? json.data
+                  : [];
+                return [u.id, slots] as const;
+              } catch {
+                return [u.id, [] as BookedSlot[]] as const;
+              }
+            })
+          );
+          const nextMap: Record<string, BookedSlot[]> = {};
+          for (const [id, slots] of availabilityEntries) {
+            nextMap[id] = slots;
+          }
+          setBookedSlotsByUnitId(nextMap);
+
           // Match branch from database
+          const primary = enrichedGroup[0];
           const matchedBranch =
-            enrichedBranches.find((b) => b.id === enriched.branch_id) ||
+            enrichedBranches.find((b) => b.id === primary.branch_id) ||
             enrichedBranches.find(
               (b) =>
                 b.nama_cabang.toLowerCase() ===
-                (enriched.branches?.nama_cabang || "").toLowerCase()
+                (primary.branches?.nama_cabang || "").toLowerCase()
             ) ||
             enrichedBranches[0] ||
             null;
           setBranch(matchedBranch);
         } else {
-          setUnit(null);
+          setGroupUnits([]);
+          setBookedSlotsByUnitId({});
         }
       } catch (err) {
         console.error("Failed to fetch unit detail from database:", err);
@@ -229,20 +301,34 @@ function DetailUnitContent() {
     return () => clearTimeout(timer);
   }, [loadDetail]);
 
-  // Supabase Realtime: sinkronkan detail unit, harga/diskon, status, dan jadwal ketersediaan tanpa refresh
+  // Supabase Realtime: sinkronkan detail unit, harga/diskon, status, dan jadwal ketersediaan seluruh unit sejenis tanpa refresh
   useCatalogRealtime(
     () => {
       void loadDetail(true);
     },
     {
       channelName: `public-unit-detail-${unitId || "default"}`,
-      unitId: unitId || undefined,
       includeRentals: true,
       enabled: Boolean(unitId),
     }
   );
 
-  // Helper to check if a dateKey falls within any active/reserved rental period
+  const isDateBookedForUnit = useCallback(
+    (targetUnitId: string, dateKey: string) => {
+      if (!dateKey || !targetUnitId) return false;
+      const slots = bookedSlotsByUnitId[targetUnitId] || [];
+      return slots.some(
+        (slot) =>
+          slot.tanggal_pengambilan &&
+          slot.tanggal_pengembalian &&
+          dateKey >= slot.tanggal_pengambilan &&
+          dateKey <= slot.tanggal_pengembalian
+      );
+    },
+    [bookedSlotsByUnitId]
+  );
+
+  // Helper to check if a dateKey falls within any active/reserved rental period of currently selected unit
   const isDateBooked = useCallback(
     (dateKey: string) => {
       if (!dateKey) return false;
@@ -456,32 +542,166 @@ function DetailUnitContent() {
     unit.deskripsi ||
     `Unit resmi ${unit.nama_unit} kapasitas ${unit.storage} warna ${unit.warna} dengan kondisi baterai ${unit.battery_health}. Siap diambil di ${branchName}, ${branchKota}.`;
 
+  const hasMultipleUnits = groupUnits.length > 1;
+
+  const handleSelectUnitIndex = (nextIdx: number) => {
+    if (groupUnits.length === 0) return;
+    const bounded =
+      ((nextIdx % groupUnits.length) + groupUnits.length) % groupUnits.length;
+    setSelectedUnitIdx(bounded);
+    setBookedDateHint(null);
+  };
+
   const studioCard = (
     <div className="apple-card overflow-hidden rounded-[28px] bg-white p-0">
+      {/* Full-Bleed Swipeable Photo Carousel (Synced 2-Way with Color & Physical Unit Selector) */}
       <div
-        className={`relative h-80 sm:h-[380px] w-full flex items-center justify-center overflow-hidden p-0 ${
-          unit.image_url
-            ? "catalog-photo-stage"
-            : "bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF]"
-        }`}
+        className="relative h-80 sm:h-[380px] w-full overflow-hidden p-0 select-none touch-pan-y"
+        onTouchStart={(e) => {
+          if (!hasMultipleUnits) return;
+          const t = e.touches[0];
+          if (!t) return;
+          slideTouchStartX.current = t.clientX;
+          slideTouchStartY.current = t.clientY;
+          slideIsHorizontal.current = false;
+          setSlideDragX(0);
+        }}
+        onTouchMove={(e) => {
+          if (!hasMultipleUnits) return;
+          const sx = slideTouchStartX.current;
+          const sy = slideTouchStartY.current;
+          const t = e.touches[0];
+          if (sx === null || sy === null || !t) return;
+          const dx = t.clientX - sx;
+          const dy = t.clientY - sy;
+          if (
+            !slideIsHorizontal.current &&
+            Math.abs(dx) > 8 &&
+            Math.abs(dx) > Math.abs(dy)
+          ) {
+            slideIsHorizontal.current = true;
+          }
+          if (slideIsHorizontal.current) {
+            setSlideDragX(Math.max(-140, Math.min(140, dx)));
+          }
+        }}
+        onTouchEnd={(e) => {
+          if (!hasMultipleUnits) return;
+          const sx = slideTouchStartX.current;
+          const ex = e.changedTouches[0]?.clientX ?? null;
+          slideTouchStartX.current = null;
+          slideTouchStartY.current = null;
+          slideIsHorizontal.current = false;
+          setSlideDragX(0);
+          if (sx === null || ex === null) return;
+          const delta = ex - sx;
+          if (Math.abs(delta) < 36) return;
+          if (delta < 0) {
+            handleSelectUnitIndex(selectedUnitIdx + 1);
+          } else {
+            handleSelectUnitIndex(selectedUnitIdx - 1);
+          }
+        }}
+        onTouchCancel={() => {
+          slideTouchStartX.current = null;
+          slideTouchStartY.current = null;
+          slideIsHorizontal.current = false;
+          setSlideDragX(0);
+        }}
       >
-        <IphoneVisual
-          model={unit.tipe || unit.nama_unit}
-          colorName={unit.warna}
-          colorHex={unitColorHex}
-          imageUrl={unit.image_url}
-          variant="detail"
-          className="h-full w-full"
-        />
+        {/* Sliding Track */}
+        <div
+          className="flex h-full w-full"
+          style={{
+            transform: `translate3d(calc(-${selectedUnitIdx * 100}% + ${slideDragX}px), 0, 0)`,
+            transition:
+              slideDragX !== 0
+                ? "none"
+                : "transform 460ms cubic-bezier(0.22, 1, 0.36, 1)",
+            willChange: "transform",
+          }}
+        >
+          {groupUnits.map((slideUnit) => {
+            const slideHex = slideUnit.color_hex || getColorHex(slideUnit.warna);
+            return (
+              <div
+                key={slideUnit.id}
+                className={`relative h-full w-full shrink-0 flex items-center justify-center overflow-hidden p-0 ${
+                  slideUnit.image_url
+                    ? "catalog-photo-stage"
+                    : "bg-gradient-to-b from-[#F5F5F7] to-[#EBEBEF]"
+                }`}
+              >
+                <IphoneVisual
+                  model={slideUnit.tipe || slideUnit.nama_unit}
+                  colorName={slideUnit.warna}
+                  colorHex={slideHex}
+                  imageUrl={slideUnit.image_url}
+                  variant="detail"
+                  className="h-full w-full"
+                />
+              </div>
+            );
+          })}
+        </div>
 
-        <div className="catalog-badge-branch absolute bottom-3.5 right-3.5 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5">
+        {/* Multi-Unit Top Counter & Prev/Next Arrows */}
+        {hasMultipleUnits && (
+          <>
+            <span className="catalog-badge-branch pointer-events-none absolute top-3.5 left-3.5 z-10 inline-flex items-center rounded-full px-3 py-1 text-[11px] font-semibold">
+              Unit {selectedUnitIdx + 1} / {groupUnits.length}
+            </span>
+
+            <button
+              type="button"
+              aria-label="Foto warna sebelumnya"
+              onClick={() => handleSelectUnitIndex(selectedUnitIdx - 1)}
+              className="catalog-badge-branch absolute left-3 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 18l-6-6 6-6"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Foto warna berikutnya"
+              onClick={() => handleSelectUnitIndex(selectedUnitIdx + 1)}
+              className="catalog-badge-branch absolute right-3 top-1/2 -translate-y-1/2 z-10 flex h-9 w-9 items-center justify-center rounded-full transition-transform hover:scale-105 active:scale-95 cursor-pointer"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 18l6-6-6-6"
+                />
+              </svg>
+            </button>
+          </>
+        )}
+
+        <div className="catalog-badge-branch absolute bottom-3.5 right-3.5 z-10 inline-flex items-center gap-2 rounded-full px-3.5 py-1.5">
           <span
             className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/50 shadow-inner"
             style={{ backgroundColor: unitColorHex }}
           />
-          <span className="text-[12px] font-semibold">
-            {unit.warna}
-          </span>
+          <span className="text-[12px] font-semibold">{unit.warna}</span>
         </div>
       </div>
     </div>
@@ -918,6 +1138,18 @@ function DetailUnitContent() {
     </div>
   );
 
+  const alternativeUnitsForBookedHint =
+    bookedDateHint && hasMultipleUnits && unit
+      ? groupUnits
+          .map((u, idx) => ({ unit: u, idx }))
+          .filter(
+            ({ unit: u }) =>
+              u.id !== unit.id &&
+              u.status === "aktif" &&
+              !isDateBookedForUnit(u.id, bookedDateHint)
+          )
+      : [];
+
   const calendarSection = (
     <div className="apple-card rounded-[28px] bg-white p-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -925,6 +1157,17 @@ function DetailUnitContent() {
           <h2 className="text-[15px] font-bold text-[#1D1D1F]">
             Kalender Ketersediaan Unit
           </h2>
+          {hasMultipleUnits && (
+            <p className="mt-0.5 inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#6E6E73]">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-black/20"
+                style={{ backgroundColor: unitColorHex }}
+              />
+              <span className="font-bold text-[#0071E3]">
+                {unit.warna} ({unit.storage} • BH {unit.battery_health})
+              </span>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-[#6E6E73]">
@@ -942,6 +1185,36 @@ function DetailUnitContent() {
           </span>
         </div>
       </div>
+
+      {/* Quick Unit Switcher inside Calendar when multiple physical units exist */}
+      {hasMultipleUnits && (
+        <div className="flex flex-wrap items-center gap-1.5 mb-3.5">
+          {groupUnits.map((u, idx) => {
+            const active = idx === selectedUnitIdx;
+            const uHex = u.color_hex || getColorHex(u.warna);
+            return (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => handleSelectUnitIndex(idx)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                  active
+                    ? "bg-[#0071E3] text-white shadow-2xs"
+                    : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF] hover:text-[#0071E3]"
+                }`}
+              >
+                <span
+                  className="h-2.5 w-2.5 rounded-full border border-white/60"
+                  style={{ backgroundColor: uHex }}
+                />
+                <span>
+                  {u.warna} • {u.storage}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex items-center justify-between rounded-2xl bg-[#F5F5F7] px-3.5 py-2.5 mb-4 border border-[#D2D2D7]/50">
         <button
@@ -1048,7 +1321,20 @@ function DetailUnitContent() {
 
           const isSelected =
             cell.status === "available" && cell.dateKey === selectedDateKey;
-          const isDisabled = cell.isPast || cell.status === "reserved";
+          const hasFreeSiblingOnDate = Boolean(
+            hasMultipleUnits &&
+              cell.isBooked &&
+              !cell.isPast &&
+              cell.dateKey &&
+              groupUnits.some(
+                (u) =>
+                  u.id !== unit.id &&
+                  u.status === "aktif" &&
+                  !isDateBookedForUnit(u.id, cell.dateKey as string)
+              )
+          );
+          const isDisabled =
+            cell.isPast || (cell.status === "reserved" && !hasFreeSiblingOnDate);
 
           return (
             <button
@@ -1056,7 +1342,9 @@ function DetailUnitContent() {
               type="button"
               disabled={isDisabled}
               title={
-                cell.isBooked
+                hasFreeSiblingOnDate
+                  ? `Unit ${unit.warna} sedang disewa, tapi warna/unit lain masih tersedia — klik untuk lihat`
+                  : cell.isBooked
                   ? "Tanggal ini sudah disewa / direservasi"
                   : unit.status === "perawatan"
                   ? "Unit sedang dalam perawatan"
@@ -1065,13 +1353,23 @@ function DetailUnitContent() {
                   : "Tersedia untuk disewa"
               }
               onClick={() => {
-                if (cell.dateKey) setSelectedDateKey(cell.dateKey);
+                if (!cell.dateKey) return;
+                if (hasFreeSiblingOnDate) {
+                  setBookedDateHint(cell.dateKey);
+                  return;
+                }
+                setBookedDateHint(null);
+                setSelectedDateKey(cell.dateKey);
               }}
               className={`relative flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
                 isSelected
                   ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
                   : cell.isBooked && !cell.isPast
-                  ? "bg-red-50 text-red-600/85 border border-red-200/80 line-through cursor-not-allowed"
+                  ? `bg-red-50 text-red-600/85 border border-red-200/80 line-through ${
+                      hasFreeSiblingOnDate
+                        ? "cursor-pointer hover:border-[#0071E3]/60"
+                        : "cursor-not-allowed"
+                    }`
                   : isDisabled
                   ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
                   : cell.isToday
@@ -1095,6 +1393,46 @@ function DetailUnitContent() {
           );
         })}
       </div>
+
+      {bookedDateHint && alternativeUnitsForBookedHint.length > 0 && (
+        <div className="mt-3.5 rounded-2xl bg-[#E8F2FF]/75 border border-[#0071E3]/25 p-3 space-y-2">
+          <p className="text-[11.5px] font-medium text-[#1D1D1F]">
+            Unit <span className="font-bold">{unit.warna}</span> sudah disewa
+            pada{" "}
+            <span className="font-bold text-[#0071E3]">
+              {formatFullIndonesianDate(bookedDateHint, todayKey)}
+            </span>
+            , namun unit lain masih tersedia:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {alternativeUnitsForBookedHint.map(({ unit: altUnit, idx }) => (
+              <button
+                key={altUnit.id}
+                type="button"
+                onClick={() => {
+                  const targetKey = bookedDateHint;
+                  setSelectedUnitIdx(idx);
+                  setSelectedDateKey(targetKey);
+                  setBookedDateHint(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#0071E3] px-3 py-1 text-[11px] font-semibold text-[#0071E3] hover:text-white border border-[#0071E3]/30 transition-colors cursor-pointer"
+              >
+                <span
+                  className="h-2.5 w-2.5 rounded-full border border-black/20"
+                  style={{
+                    backgroundColor:
+                      altUnit.color_hex || getColorHex(altUnit.warna),
+                  }}
+                />
+                <span>
+                  Pindah ke {altUnit.warna} ({altUnit.storage} • BH{" "}
+                  {altUnit.battery_health}) →
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mt-4 pt-3.5 border-t border-[#F5F5F7] flex items-center justify-between text-[12px]">
         <span className="text-[#6E6E73]">Tanggal Terpilih:</span>

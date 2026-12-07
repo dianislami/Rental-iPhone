@@ -16,17 +16,19 @@ import {
 } from "@/components/ui/Icons";
 import {
   Branch,
+  CatalogUnitGroup,
   IphoneUnit,
   PriceVariant,
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
-  sortUnitsByMostBooked,
+  groupCatalogUnits,
+  sortCatalogGroupsByMostBooked,
 } from "@/lib/public-data";
 import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
 export default function HomePage() {
-  const [featuredUnits, setFeaturedUnits] = useState<IphoneUnit[]>([]);
+  const [featuredGroups, setFeaturedGroups] = useState<CatalogUnitGroup[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [activeTestimonialIdx, setActiveTestimonialIdx] = useState<number>(1);
@@ -87,7 +89,7 @@ export default function HomePage() {
       observer.disconnect();
       window.removeEventListener("resize", checkFeaturedEndVisibility);
     };
-  }, [featuredUnits.length, loading, checkFeaturedEndVisibility]);
+  }, [featuredGroups.length, loading, checkFeaturedEndVisibility]);
 
   const loadHomeData = useCallback(async (silent = false) => {
     if (!silent) {
@@ -120,10 +122,11 @@ export default function HomePage() {
         .filter((u) => u.status !== "nonaktif")
         .map((u) => enrichIphoneUnit(u, allVariants));
 
-      // Urutkan "Unit Paling Diminati" berdasarkan jumlah pemesanan terbanyak
-      const mostBooked = sortUnitsByMostBooked(activeIphones);
+      // Kelompokkan unit sejenis lalu urutkan "Unit Paling Diminati" berdasarkan total pemesanan terbanyak
+      const groupedUnits = groupCatalogUnits(activeIphones);
+      const mostBookedGroups = sortCatalogGroupsByMostBooked(groupedUnits);
 
-      setFeaturedUnits(mostBooked.slice(0, 3));
+      setFeaturedGroups(mostBookedGroups.slice(0, 3));
       setBranches(
         rawBranches.map((b) => enrichBranchWithUnits(b, activeIphones))
       );
@@ -581,7 +584,7 @@ export default function HomePage() {
                 </div>
               ))}
             </div>
-          ) : featuredUnits.length === 0 ? (
+          ) : featuredGroups.length === 0 ? (
             <div className="apple-card rounded-3xl bg-white p-10 text-center">
               <p className="text-[15px] font-bold text-[#1D1D1F]">
                 Belum ada unit iPhone di database
@@ -599,7 +602,8 @@ export default function HomePage() {
               data-no-reveal
               className="flex md:grid md:grid-cols-3 gap-3.5 md:gap-6 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar -mx-4 px-4 md:mx-0 md:px-0 pb-2 scroll-px-4"
             >
-              {featuredUnits.map((unit) => {
+              {featuredGroups.map((group) => {
+                const unit = group.primaryUnit;
                 const hasDiscount = Boolean(
                   unit.has_active_promo ||
                     (unit.discount_percent && unit.discount_percent > 0)
@@ -614,7 +618,7 @@ export default function HomePage() {
 
                 return (
                   <Link
-                    key={unit.id}
+                    key={group.groupKey}
                     href={`/katalog/${unit.id}`}
                     data-no-reveal
                     className={`group flex flex-col overflow-hidden rounded-[26px] md:rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 w-[76vw] max-w-[295px] shrink-0 snap-start md:w-auto md:max-w-none ${
@@ -633,26 +637,34 @@ export default function HomePage() {
                     >
                       {/* Floating Top-Left Status/Promo & Top-Right Branch Badges */}
                       <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
-                            unit.status === "perawatan"
-                              ? "catalog-badge-amber"
-                              : unit.status === "nonaktif"
-                              ? "catalog-badge-red"
-                              : displayBadge
-                              ? "catalog-badge-promo-blue uppercase"
-                              : "catalog-badge-status-blue"
-                          }`}
-                        >
-                          {unit.status !== "aktif"
-                            ? unit.availability_label || unit.status
-                            : displayBadge ||
-                              unit.availability_label ||
-                              "Tersedia"}
-                        </span>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
+                              unit.status === "perawatan"
+                                ? "catalog-badge-amber"
+                                : unit.status === "nonaktif"
+                                ? "catalog-badge-red"
+                                : displayBadge
+                                ? "catalog-badge-promo-blue uppercase"
+                                : "catalog-badge-status-blue"
+                            }`}
+                          >
+                            {unit.status !== "aktif"
+                              ? unit.availability_label || unit.status
+                              : displayBadge ||
+                                unit.availability_label ||
+                                "Tersedia"}
+                          </span>
+
+                          {group.totalStock > 1 && (
+                            <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold shrink-0">
+                              {group.totalStock} Unit
+                            </span>
+                          )}
+                        </div>
 
                         {branchLabel && (
-                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium max-w-[54%] truncate">
+                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-medium max-w-[46%] truncate">
                             {branchLabel}
                           </span>
                         )}
@@ -671,13 +683,32 @@ export default function HomePage() {
                     {/* Bottom Details & Price Area */}
                     <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
                       <div>
-                        {/* Storage, BH & Color Subtitle */}
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] mb-1">
-                          <span className="truncate">
-                            {unit.storage} • BH {unit.battery_health}
-                            {unit.warna ? ` • ${unit.warna}` : ""}
-                          </span>
-                        </div>
+                        {/* Storage, BH & Multi-Color Swatches */}
+                        {group.totalStock > 1 ? (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium text-[#6E6E73] mb-1.5">
+                            <span className="inline-flex items-center gap-1">
+                              {group.uniqueColors.slice(0, 5).map((c) => (
+                                <span
+                                  key={c.unitId}
+                                  title={c.warna}
+                                  className="h-2.5 w-2.5 rounded-full border border-black/20 shadow-inner"
+                                  style={{ backgroundColor: c.colorHex }}
+                                />
+                              ))}
+                            </span>
+                            <span className="truncate">
+                              {group.uniqueStorages.join(" / ")} •{" "}
+                              {group.totalStock} Pilihan Unit
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#6E6E73] mb-1">
+                            <span className="truncate">
+                              {unit.storage} • BH {unit.battery_health}
+                              {unit.warna ? ` • ${unit.warna}` : ""}
+                            </span>
+                          </div>
+                        )}
 
                         {/* Unit Title */}
                         <h3 className="text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">

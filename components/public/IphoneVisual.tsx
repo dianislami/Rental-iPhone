@@ -1,6 +1,152 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+
+interface ImageBackdropInfo {
+  mode: "transparent" | "opaque";
+  edgeColor?: string;
+  /** Rasio ruang transparan kosong di tepi bawah file PNG (0..0.3) agar ujung bawah objek menempel rata tanpa zoom */
+  bottomEmptyRatio?: number;
+}
+
+// Cache hasil deteksi latar gambar per URL agar hanya dianalisis sekali per sesi
+const backdropCache = new Map<string, ImageBackdropInfo>();
+
+function isLikelyPngUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  if (lower.startsWith("data:image/png") || lower.startsWith("data:image/webp")) {
+    return true;
+  }
+  const clean = lower.split("?")[0].split("#")[0];
+  return clean.endsWith(".png") || clean.endsWith(".webp");
+}
+
+function detectImageBackdrop(url: string): Promise<ImageBackdropInfo> {
+  const cached = backdropCache.get(url);
+  if (cached) return Promise.resolve(cached);
+
+  return new Promise((resolve) => {
+    const fallback: ImageBackdropInfo = isLikelyPngUrl(url)
+      ? { mode: "transparent", bottomEmptyRatio: 0 }
+      : { mode: "opaque", edgeColor: "#ffffff" };
+
+    if (typeof window === "undefined") {
+      resolve(fallback);
+      return;
+    }
+
+    const probe = new window.Image();
+    probe.crossOrigin = "anonymous";
+
+    probe.onload = () => {
+      try {
+        const size = 64;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        if (!ctx) {
+          backdropCache.set(url, fallback);
+          resolve(fallback);
+          return;
+        }
+
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(probe, 0, 0, size, size);
+        const { data } = ctx.getImageData(0, 0, size, size);
+
+        // Sampel 8 titik di sudut & tepi gambar
+        const samplePoints: Array<[number, number]> = [
+          [0, 0],
+          [size - 1, 0],
+          [0, size - 1],
+          [size - 1, size - 1],
+          [Math.floor(size / 2), 0],
+          [Math.floor(size / 2), size - 1],
+          [0, Math.floor(size / 2)],
+          [size - 1, Math.floor(size / 2)],
+        ];
+
+        let transparentCount = 0;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let opaqueCount = 0;
+
+        for (const [px, py] of samplePoints) {
+          const offset = (py * size + px) * 4;
+          const r = data[offset];
+          const g = data[offset + 1];
+          const b = data[offset + 2];
+          const a = data[offset + 3];
+          if (a < 235) {
+            transparentCount += 1;
+          } else {
+            rSum += r;
+            gSum += g;
+            bSum += b;
+            opaqueCount += 1;
+          }
+        }
+
+        // Jika ada sudut/tepi transparan -> PNG tanpa background (adaptif Light Putih / Dark Hitam)
+        if (transparentCount >= 2) {
+          // Deteksi baris piksel terbawah yang berisi objek agar celah transparan bawah bisa dirapatkan tanpa zoom
+          let maxY = size - 1;
+          for (let y = size - 1; y >= 0; y--) {
+            let rowHasPixel = false;
+            for (let x = 0; x < size; x++) {
+              if (data[(y * size + x) * 4 + 3] > 20) {
+                rowHasPixel = true;
+                break;
+              }
+            }
+            if (rowHasPixel) {
+              maxY = y;
+              break;
+            }
+          }
+
+          const rawEmptyBottom = (size - 1 - maxY) / size;
+          const bottomEmptyRatio =
+            rawEmptyBottom > 0.01 && rawEmptyBottom < 0.3
+              ? rawEmptyBottom
+              : 0;
+
+          const info: ImageBackdropInfo = {
+            mode: "transparent",
+            bottomEmptyRatio,
+          };
+          backdropCache.set(url, info);
+          resolve(info);
+          return;
+        }
+
+        // Gambar punya background sendiri -> pertahankan warna background aslinya
+        const avgR = opaqueCount > 0 ? Math.round(rSum / opaqueCount) : 255;
+        const avgG = opaqueCount > 0 ? Math.round(gSum / opaqueCount) : 255;
+        const avgB = opaqueCount > 0 ? Math.round(bSum / opaqueCount) : 255;
+        const info: ImageBackdropInfo = {
+          mode: "opaque",
+          edgeColor: `rgb(${avgR}, ${avgG}, ${avgB})`,
+        };
+        backdropCache.set(url, info);
+        resolve(info);
+      } catch {
+        // Jika canvas terkena taint CORS, fallback aman
+        backdropCache.set(url, fallback);
+        resolve(fallback);
+      }
+    };
+
+    probe.onerror = () => {
+      backdropCache.set(url, fallback);
+      resolve(fallback);
+    };
+
+    probe.src = url;
+  });
+}
 
 interface IphoneVisualProps {
   model?: string;
@@ -19,19 +165,68 @@ export function IphoneVisual({
   className = "",
 }: IphoneVisualProps) {
   const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const [backdropState, setBackdropState] = useState<{
+    url: string;
+    info: ImageBackdropInfo;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!imageUrl || failedImageUrl === imageUrl) return;
+    let active = true;
+    void detectImageBackdrop(imageUrl).then((info) => {
+      if (active) {
+        setBackdropState({ url: imageUrl, info });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [imageUrl, failedImageUrl]);
 
   if (imageUrl && failedImageUrl !== imageUrl) {
+    const resolvedBackdrop: ImageBackdropInfo =
+      backdropState?.url === imageUrl
+        ? backdropState.info
+        : backdropCache.get(imageUrl) ||
+          (isLikelyPngUrl(imageUrl)
+            ? { mode: "transparent", bottomEmptyRatio: 0 }
+            : { mode: "opaque", edgeColor: "#ffffff" });
+
+    const isTransparent = resolvedBackdrop.mode === "transparent";
+    const bottomShiftPct =
+      isTransparent && resolvedBackdrop.bottomEmptyRatio
+        ? resolvedBackdrop.bottomEmptyRatio * 100
+        : 0;
+
     return (
       <div
-        className={`relative flex items-center justify-center overflow-hidden ${className}`}
+        style={
+          !isTransparent && resolvedBackdrop.edgeColor
+            ? { backgroundColor: resolvedBackdrop.edgeColor }
+            : undefined
+        }
+        className={`relative flex items-end justify-center overflow-hidden transition-colors duration-300 ${
+          isTransparent ? "iphone-stage-transparent" : ""
+        } ${className}`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={imageUrl}
-          alt={`${model} - ${colorName}`}
-          onError={() => setFailedImageUrl(imageUrl)}
-          className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-105"
-        />
+        <div className="h-full w-full origin-bottom transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imageUrl}
+            alt={`${model} - ${colorName}`}
+            onError={() => setFailedImageUrl(imageUrl)}
+            style={
+              bottomShiftPct > 0
+                ? { transform: `translateY(${bottomShiftPct}%)` }
+                : undefined
+            }
+            className={`block h-full w-full ${
+              isTransparent
+                ? "object-contain object-bottom"
+                : "object-cover object-center"
+            }`}
+          />
+        </div>
       </div>
     );
   }

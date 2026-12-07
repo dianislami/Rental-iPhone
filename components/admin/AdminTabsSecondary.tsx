@@ -54,7 +54,7 @@ import {
   toWaNumber,
   useContactPhone,
 } from "@/lib/use-contact-phone";
-import { formatRupiah } from "@/lib/public-data";
+import { formatRupiah, groupCatalogUnits } from "@/lib/public-data";
 import {
   AdminChatConversation,
   AdminChatMessage,
@@ -115,6 +115,11 @@ export function AdminKatalogTab({
       return true;
     });
   }, [iphones, selectedBranchId, selectedFilter, search]);
+
+  const groupedGridUnits = useMemo(
+    () => groupCatalogUnits(filteredUnits),
+    [filteredUnits]
+  );
 
   return (
     <div className="space-y-6">
@@ -421,7 +426,8 @@ export function AdminKatalogTab({
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-          {filteredUnits.map((unit) => {
+          {groupedGridUnits.map((group) => {
+            const unit = group.primaryUnit;
             const hasDiscount = Boolean(
               unit.has_active_promo ||
                 (unit.discount_percent && unit.discount_percent > 0)
@@ -436,7 +442,7 @@ export function AdminKatalogTab({
 
             return (
               <div
-                key={unit.id}
+                key={group.groupKey}
                 onClick={() => onSelectUnit(unit)}
                 role="button"
                 tabIndex={0}
@@ -461,26 +467,34 @@ export function AdminKatalogTab({
                   }`}
                 >
                   <div className="pointer-events-none absolute top-2 sm:top-3 inset-x-2 sm:inset-x-3 z-10 flex items-center justify-between gap-1.5">
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 sm:px-3 py-0.5 sm:py-1 text-[8.5px] sm:text-[10.5px] font-semibold tracking-wide truncate max-w-[52%] ${
-                        unit.status === "perawatan"
-                          ? "catalog-badge-amber"
-                          : unit.status === "nonaktif"
-                          ? "catalog-badge-red"
-                          : displayBadge
-                          ? "catalog-badge-promo-blue uppercase"
-                          : "catalog-badge-status-blue"
-                      }`}
-                    >
-                      {unit.status !== "aktif"
-                        ? unit.status === "perawatan"
-                          ? "Perawatan"
-                          : "Nonaktif"
-                        : displayBadge || "Tersedia"}
-                    </span>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 sm:px-3 py-0.5 sm:py-1 text-[8.5px] sm:text-[10.5px] font-semibold tracking-wide truncate ${
+                          unit.status === "perawatan"
+                            ? "catalog-badge-amber"
+                            : unit.status === "nonaktif"
+                            ? "catalog-badge-red"
+                            : displayBadge
+                            ? "catalog-badge-promo-blue uppercase"
+                            : "catalog-badge-status-blue"
+                        }`}
+                      >
+                        {unit.status !== "aktif"
+                          ? unit.status === "perawatan"
+                            ? "Perawatan"
+                            : "Nonaktif"
+                          : displayBadge || "Tersedia"}
+                      </span>
+
+                      {group.totalStock > 1 && (
+                        <span className="catalog-badge-branch inline-flex items-center rounded-full px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10px] font-semibold shrink-0">
+                          {group.totalStock} Unit
+                        </span>
+                      )}
+                    </div>
 
                     {branchLabel && (
-                      <span className="catalog-badge-branch inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10px] font-medium max-w-[48%] truncate">
+                      <span className="catalog-badge-branch inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10px] font-medium max-w-[44%] truncate">
                         {branchLabel}
                       </span>
                     )}
@@ -499,10 +513,29 @@ export function AdminKatalogTab({
                 {/* Bottom Details & Price Area */}
                 <div className="flex flex-1 flex-col justify-between p-3 sm:p-5">
                   <div>
-                    <p className="text-[9.5px] sm:text-[11px] font-medium text-[#6E6E73] truncate mb-0.5 sm:mb-1">
-                      {unit.storage} • BH {unit.battery_health}
-                      {unit.warna ? ` • ${unit.warna}` : ""}
-                    </p>
+                    {group.totalStock > 1 ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] sm:text-[11px] font-medium text-[#6E6E73] mb-1">
+                        <span className="inline-flex items-center gap-1">
+                          {group.uniqueColors.slice(0, 5).map((c) => (
+                            <span
+                              key={c.unitId}
+                              title={c.warna}
+                              className="h-2.5 w-2.5 rounded-full border border-black/20"
+                              style={{ backgroundColor: c.colorHex }}
+                            />
+                          ))}
+                        </span>
+                        <span className="truncate">
+                          {group.uniqueStorages.join(" / ")} •{" "}
+                          {group.totalStock} Unit
+                        </span>
+                      </div>
+                    ) : (
+                      <p className="text-[9.5px] sm:text-[11px] font-medium text-[#6E6E73] truncate mb-0.5 sm:mb-1">
+                        {unit.storage} • BH {unit.battery_health}
+                        {unit.warna ? ` • ${unit.warna}` : ""}
+                      </p>
+                    )}
                     <h3 className="text-[14px] sm:text-[19px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors truncate">
                       {unit.nama_unit}
                     </h3>
