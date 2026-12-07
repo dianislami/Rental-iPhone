@@ -517,9 +517,9 @@ function DetailUnitContent() {
   const selectedDateLabel = formatFullIndonesianDate(selectedDateKey, todayKey);
 
   const branchName =
-    branch?.nama_cabang || unit.branches?.nama_cabang || "Cabang iRent";
+    branch?.nama_cabang || unit.branches?.nama_cabang || "Cabang Sewa iPhone";
   const branchKota = branch?.kota || unit.branches?.kota || "Aceh";
-  const branchAlamat = branch?.alamat || `Hub Resmi iRent ${branchKota}`;
+  const branchAlamat = branch?.alamat || `Hub Resmi Sewa iPhone ${branchKota}`;
 
   // Pass rich product metadata to /live-chat so it can auto-send a Shopee-style product card
   const unitColorHex = unit.color_hex || getColorHex(unit.warna);
@@ -869,7 +869,7 @@ function DetailUnitContent() {
 
         <a
           href={waLink(
-            `Halo iRent, saya ingin menyewa ${unit.nama_unit} ${unit.storage} (${unit.warna}) paket ${
+            `Halo Admin Sewa iPhone, saya ingin menyewa ${unit.nama_unit} ${unit.storage} (${unit.warna}) paket ${
               activeVariant?.nama_varian || "Harian"
             } (${
               effectivePrice ? formatRupiah(effectivePrice) : "-"

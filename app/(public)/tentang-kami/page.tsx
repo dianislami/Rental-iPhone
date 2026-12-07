@@ -20,8 +20,8 @@ import {
 
 const FAQ_ITEMS = [
   {
-    q: "Apa saja syarat untuk menyewa iPhone di iRent?",
-    a: "Penyewa perlu menyiapkan KTP asli yang masih berlaku atau identitas lain seperti KTM mahasiswa aktif, SIM, kartu pegawai, maupun paspor. Untuk informasi lebih lanjut mengenai persyaratan penyewaan, kamu bisa menghubungi tim iRent.",
+    q: "Apa saja syarat untuk menyewa di Sewa iPhone?",
+    a: "Penyewa perlu menyiapkan KTP asli yang masih berlaku atau identitas lain seperti KTM mahasiswa aktif, SIM, kartu pegawai, maupun paspor. Untuk informasi lebih lanjut mengenai persyaratan penyewaan, kamu bisa menghubungi tim Sewa iPhone.",
   },
   {
     q: "Apakah unit iPhone yang disewakan dalam kondisi baik?",
@@ -45,7 +45,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Apakah bisa menyewa iPhone untuk jangka waktu mingguan atau bulanan?",
-    a: "Tentu. Untuk kebutuhan penyewaan jangka panjang, seperti produksi konten, dokumentasi acara, maupun keperluan pekerjaan, kamu bisa menghubungi tim iRent. Durasi penyewaan, pilihan unit, dan harga dapat didiskusikan sesuai kebutuhan.",
+    a: "Tentu. Untuk kebutuhan penyewaan jangka panjang, seperti produksi konten, dokumentasi acara, maupun keperluan pekerjaan, kamu bisa menghubungi tim Sewa iPhone. Durasi penyewaan, pilihan unit, dan harga dapat didiskusikan sesuai kebutuhan.",
   },
 ];
 
@@ -166,7 +166,7 @@ export default function TentangKamiPage() {
           <div className="mx-auto max-w-3xl text-center space-y-4">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D2D2D7]/80 px-4 py-1 text-[10.5px] font-bold uppercase tracking-widest text-[#0071E3] shadow-2xs">
               <SparklesIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-              <span>TENTANG IRENT • SEJAK 2021</span>
+              <span>TENTANG SEWA IPHONE • SEJAK 2021</span>
             </span>
 
             <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#1D1D1F] leading-[1.12]">
@@ -176,7 +176,7 @@ export default function TentangKamiPage() {
             </h1>
 
             <p className="mx-auto max-w-2xl text-[14.5px] sm:text-[15.5px] leading-relaxed text-[#6E6E73]">
-              iRent menyediakan layanan penyewaan iPhone untuk berbagai kebutuhan, mulai dari membuat konten, liburan, hingga acara.
+              Sewa iPhone menyediakan layanan penyewaan iPhone untuk berbagai kebutuhan, mulai dari membuat konten, liburan, hingga acara.
               Kami berupaya memberikan pengalaman penyewaan yang mudah dengan pilihan unit, informasi harga, dan ketentuan sewa yang jelas.
             </p>
           </div>
@@ -225,16 +225,16 @@ export default function TentangKamiPage() {
                 TENTANG KAMI
               </p>
               <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F] leading-snug">
-                iRent Hadir untuk Kebutuhan Media Kreatif.
+                Sewa iPhone Hadir untuk Kebutuhan Media Kreatif.
               </h2>
               <p className="text-[13.5px] leading-relaxed text-[#6E6E73]">
-                {" "}<strong className="font-semibold text-[#1D1D1F]">iRent</strong>{" "}
+                {" "}<strong className="font-semibold text-[#1D1D1F]">Sewa iPhone</strong>{" "}
                 hadir sejak 2021 di Banda Aceh sebagai layanan penyewaan iPhone untuk berbagai kebutuhan.
                 Kami ingin memberikan pilihan bagi siapa saja yang ingin menggunakan iPhone tanpa harus membelinya,
                 baik untuk membuat konten, liburan, dokumentasi acara, maupun keperluan lainnya.
               </p>
               <p className="text-[13.5px] leading-relaxed text-[#6E6E73]">
-                Seiring waktu, {" "}<strong className="font-semibold text-[#1D1D1F]">iRent</strong>{" "}
+                Seiring waktu, {" "}<strong className="font-semibold text-[#1D1D1F]">Sewa iPhone</strong>{" "}
                 terus berkembang dan hadir di beberapa kota di Aceh. Kami berusaha menyediakan unit yang terawat,
                 pilihan iPhone yang beragam, serta proses penyewaan dengan informasi harga dan ketentuan yang jelas.
               </p>
@@ -249,7 +249,7 @@ export default function TentangKamiPage() {
                     &ldquo;Kami ingin membuat pengalaman menyewa iPhone terasa lebih mudah dan prakis.&rdquo;
                   </p>
                   <p className="mt-1.5 text-[11px] font-semibold text-[#6E6E73]">
-                    - Tim iRent
+                    - Tim Sewa iPhone
                   </p>
                 </div>
               </div>
@@ -340,7 +340,7 @@ export default function TentangKamiPage() {
                     </h3>
 
                     <p className="text-[14px] leading-relaxed text-[#6E6E73]">
-                      {b.alamat || `Gerai resmi iRent di ${b.kota}`}
+                      {b.alamat || `Gerai resmi Sewa iPhone di ${b.kota}`}
                     </p>
                   </div>
 
@@ -460,7 +460,7 @@ export default function TentangKamiPage() {
                 Masih Punya Pertanyaan Lain?
               </h2>
               <p className="text-[13.5px] leading-relaxed text-white/80">
-                Tim iRent siap membantu jika kamu membutuhkan informasi lebih lanjut.
+                Tim Sewa iPhone siap membantu jika kamu membutuhkan informasi lebih lanjut.
                 Mulai dari memilih tipe iPhone, mengecek ketersediaan unit, hingga mengetahui harga dan ketentuan penyewaan.
               </p>
             </div>

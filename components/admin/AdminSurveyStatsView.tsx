@@ -190,7 +190,7 @@ export function AdminSurveyStatsView({
   }> = [
     {
       title: "Tujuan Penyewaan Utama",
-      subtitle: "Alasan utama pengunjung menyewa iPhone di iRent",
+      subtitle: "Alasan utama pengunjung menyewa di Sewa iPhone",
       icon: <TargetIcon className="h-4.5 w-4.5" />,
       data: stats.tujuan,
     },

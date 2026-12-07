@@ -130,7 +130,7 @@ const REPLY_BLOCKS: Record<AutoReplyIntent, Omit<AutoReplyBlock, "intent">> = {
       "Jaminan sewa cukup menggunakan KTP asli yang masih berlaku. KTP diserahkan saat pengambilan unit di cabang, dan akan dikembalikan utuh saat unit dikembalikan.",
   },
   skema: {
-    title: "Skema / Alur Sewa di iRent",
+    title: "Skema / Alur Sewa di Sewa iPhone",
     body:
       "1. /, ketersediaan unit ditampilkan per cabang.\n2. Jika sudah fix, hubungi Admin melalui tombol WhatsApp.\n3. Bayar DP untuk mengunci jadwal sewa.\n4. Ambil unit di cabang yang dipilih dan serahkan jaminan (KTP asli).\n5. Saat masa sewa selesai, kembalikan unit ke cabang yang sama, lalu jaminan dikembalikan.\n\nSelesai! 🎉\n\nCatatan: pengambilan & pengembalian wajib di cabang yang sama, dan keterlambatan pengembalian dikenakan biaya tambahan.",
   },
@@ -152,12 +152,12 @@ const REPLY_BLOCKS: Record<AutoReplyIntent, Omit<AutoReplyBlock, "intent">> = {
   lokasi: {
     title: "Lokasi Cabang",
     body:
-      "Daftar cabang iRent beserta alamat lengkapnya bisa kamu lihat di bagian Cabang pada halaman utama. Lokasi cabang juga tercantum di setiap halaman detail unit.",
+      "Daftar cabang Sewa iPhone beserta alamat lengkapnya bisa kamu lihat di bagian Cabang pada halaman utama. Lokasi cabang juga tercantum di setiap halaman detail unit.",
   },
   greeting: {
     title: "Halo! 👋",
     body:
-      "Saya Asisten Otomatis iRent. Kamu bisa langsung bertanya hal umum seperti jaminan, skema sewa, pengembalian beda cabang, atau biaya keterlambatan. Untuk pertanyaan lainnya, Admin akan segera membalas di sini.",
+      "Saya Asisten Otomatis Sewa iPhone. Kamu bisa langsung bertanya hal umum seperti jaminan, skema sewa, pengembalian beda cabang, atau biaya keterlambatan. Untuk pertanyaan lainnya, Admin akan segera membalas di sini.",
   },
   thanks: {
     title: "Sama-sama! 😊",

@@ -450,15 +450,18 @@ function CatalogContent() {
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="apple-card rounded-[28px] bg-white p-5 h-[420px] animate-pulse flex flex-col justify-between"
+                  className="overflow-hidden rounded-[28px] bg-white border border-[#D2D2D7]/50 animate-pulse flex flex-col"
                 >
-                  <div className="space-y-4">
-                    <div className="h-5 w-32 rounded-full bg-[#F5F5F7]" />
-                    <div className="h-52 w-full rounded-2xl bg-[#F5F5F7]" />
-                    <div className="h-5 w-48 rounded-lg bg-[#F5F5F7]" />
-                    <div className="h-4 w-36 rounded-lg bg-[#F5F5F7]" />
+                  <div className="h-[250px] sm:h-[280px] w-full bg-[#F5F5F7]" />
+                  <div className="p-5 space-y-3">
+                    <div className="h-3.5 w-1/2 rounded bg-[#F5F5F7]" />
+                    <div className="h-5 w-2/3 rounded bg-[#F5F5F7]" />
+                    <div className="h-4 w-full rounded bg-[#F5F5F7]" />
+                    <div className="pt-3 border-t border-[#F5F5F7] space-y-3">
+                      <div className="h-6 w-1/2 rounded bg-[#F5F5F7]" />
+                      <div className="h-10 w-full rounded-full bg-[#E8F2FF]" />
+                    </div>
                   </div>
-                  <div className="h-10 w-full rounded-full bg-[#F5F5F7]" />
                 </div>
               ))}
             </div>
@@ -705,7 +708,7 @@ export default function KatalogPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F5F5F7] py-16 text-center text-sm text-[#6E6E73]">
-          Memuat katalog unit iPhone iRent...
+          Memuat katalog unit Sewa iPhone...
         </div>
       }
     >

@@ -236,7 +236,7 @@ export default function HomePage() {
     },
     {
       quote:
-        "Tim dokumentasi kami selalu mengandalkan iRent untuk backup kamera ProRes Log. Unit selalu mulus seperti baru keluar dari box.",
+        "Tim dokumentasi kami selalu mengandalkan Sewa iPhone untuk backup kamera ProRes Log. Unit selalu mulus seperti baru keluar dari box.",
       name: "Rizky Maulana",
       role: "Videografer",
       initials: "RM",
@@ -384,7 +384,7 @@ export default function HomePage() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/ip_hero.png"
-                alt="Koleksi iPhone iRent — Blue Titanium, Deep Purple, Space Black, dan Silver"
+                alt="Koleksi Sewa iPhone — Blue Titanium, Deep Purple, Space Black, dan Silver"
                 className="hero-phone-img block w-full max-w-[460px] sm:max-w-[560px] lg:max-w-none h-auto object-contain select-none pointer-events-none"
               />
             </div>
@@ -498,7 +498,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 2. MENGAPA MEMILIH IRENT */}
+      {/* 2. MENGAPA MEMILIH SEWA IPHONE */}
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-6xl text-left space-y-2.5 mb-12">
@@ -506,7 +506,7 @@ export default function HomePage() {
               KEUNGGULAN KAMI
             </p>
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
-              Mengapa Memilih iRent?
+              Mengapa Memilih Sewa iPhone?
             </h2>
           </div>
 
@@ -828,7 +828,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 4. CARA SEWA IPHONE DI IRENT */}
+      {/* 4. CARA SEWA DI SEWA IPHONE */}
       <section id="cara-sewa" className="bg-white py-16 sm:py-24 scroll-mt-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-6xl text-left space-y-2 mb-12">
@@ -836,7 +836,7 @@ export default function HomePage() {
               PROSES MUDAH &amp; PRAKTIS
             </p>
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
-              Cara Sewa iPhone di iRent
+              Cara Sewa di Sewa iPhone
             </h2>
           </div>
 
@@ -883,7 +883,7 @@ export default function HomePage() {
                 LOKASI KAMi
               </p>
               <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
-                Temukan Cabang iRent Terdekat
+                Temukan Cabang Sewa iPhone Terdekat
               </h2>
             </div>
           </div>
@@ -923,7 +923,7 @@ export default function HomePage() {
                       {branch.nama_cabang}
                     </h3>
                     <p className="mt-2 text-[12px] leading-relaxed text-[#6E6E73]">
-                      {branch.alamat || `Cabang resmi iRent di ${branch.kota}`}
+                      {branch.alamat || `Cabang resmi Sewa iPhone di ${branch.kota}`}
                     </p>
                   </div>
 
@@ -961,7 +961,7 @@ export default function HomePage() {
               ULASAN PELANGGAN
             </p>
             <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-[#1D1D1F]">
-              Apa Kata Mereka tentang iRent?
+              Apa Kata Mereka tentang Sewa iPhone?
             </h2>
           </div>
 

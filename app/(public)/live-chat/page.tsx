@@ -116,8 +116,8 @@ const DOMISILI_OPTIONS = [
 
 const PENGALAMAN_OPTIONS = [
   "Baru Pertama Kali",
-  "Pernah Sewa di iRent (1–3x)",
-  "Pelanggan Setia iRent (>3x)",
+  "Pernah Sewa di Sewa iPhone (1–3x)",
+  "Pelanggan Setia Sewa iPhone (>3x)",
   "Pernah Sewa di Tempat Lain",
 ];
 
@@ -256,10 +256,10 @@ function LiveChatContent() {
             newlyArrived.forEach((m) => seenAdminMsgIdsRef.current.add(m.id));
             playChatNotificationSound();
             setAdminIsTyping(false);
-            setIncomingNotif("Pesan baru masuk dari Admin iRent");
+            setIncomingNotif("Pesan baru masuk dari Admin Sewa iPhone");
             setTimeout(() => {
               setIncomingNotif((prev) =>
-                prev === "Pesan baru masuk dari Admin iRent" ? null : prev
+                prev === "Pesan baru masuk dari Admin Sewa iPhone" ? null : prev
               );
             }, 3500);
           }
@@ -776,7 +776,7 @@ function LiveChatContent() {
 
               <p className="mx-auto max-w-2xl text-[14px] text-[#6E6E73]">
                 Sebelum memulai percakapan, isi survei singkat berikut terlebih dahulu.
-                Kamu tidak perlu membuat akun atau login. Setelah selesai, kamu bisa langsung menghubungi admin iRent melalui fitur Live Chat.
+                Kamu tidak perlu membuat akun atau login. Setelah selesai, kamu bisa langsung menghubungi admin Sewa iPhone melalui fitur Live Chat.
               </p>
             </div>
 
@@ -1157,13 +1157,13 @@ function LiveChatContent() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/logo.png"
-                    alt="iRent"
+                    alt="Sewa iPhone"
                     className="h-full w-full object-contain"
                   />
                 </div>
                 <div>
                   <p className="text-[14px] font-bold text-[#1D1D1F] leading-tight">
-                    Admin iRent
+                    Admin Sewa iPhone
                   </p>
                   <div className="mt-0.5 flex items-center gap-1.5">
                     <span className="relative flex h-2 w-2">
@@ -1190,13 +1190,13 @@ function LiveChatContent() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/logo.png"
-                    alt="iRent"
+                    alt="Sewa iPhone"
                     className="h-full w-full object-contain"
                   />
                 </div>
                 <div className="max-w-[82%] rounded-2xl rounded-tl-xs bg-[#F5F5F7] px-4 py-3 text-[13px] leading-relaxed text-[#1D1D1F]">
                   <p className="font-semibold text-[#0071E3] text-[11px] mb-1">
-                    Admin iRent
+                    Admin Sewa iPhone
                   </p>
                   <p>
                     Halo! Sesi Live Chat Anda sudah aktif. Pertanyaan umum
@@ -1248,7 +1248,7 @@ function LiveChatContent() {
                       >
                         {!isVisitor && (
                           <p className="text-[10.5px] font-bold text-[#0071E3] mb-1">
-                            Admin iRent
+                            Admin Sewa iPhone
                           </p>
                         )}
 
@@ -1355,7 +1355,7 @@ function LiveChatContent() {
                         <AutoReplyBubble
                           reply={autoReply}
                           waHref={waLink(
-                            "Halo Admin iRent, saya ingin melanjutkan pemesanan sewa iPhone."
+                            "Halo Admin Sewa iPhone, saya ingin melanjutkan pemesanan sewa iPhone."
                           )}
                           variant="visitor"
                           timeLabel={formatChatDateTime(msg.created_at)}
@@ -1417,7 +1417,7 @@ function LiveChatContent() {
                   type="text"
                   value={inputMessage}
                   onChange={(e) => handleVisitorInputChange(e.target.value)}
-                  placeholder="Ketik pesan ke Admin iRent..."
+                  placeholder="Ketik pesan ke Admin Sewa iPhone..."
                   maxLength={5000}
                   className="flex-1 rounded-full bg-white px-4.5 py-2.5 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-[#D2D2D7]/80 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
                 />
@@ -1469,7 +1469,7 @@ export default function LiveChatPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-[#F5F5F7] py-16 text-center text-sm text-[#6E6E73]">
-          Memuat layanan Live Chat iRent...
+          Memuat layanan Live Chat Sewa iPhone...
         </div>
       }
     >

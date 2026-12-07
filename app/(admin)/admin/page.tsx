@@ -390,7 +390,7 @@ function AdminConsoleContent() {
     setConfirmDialog({
       title: "Konfirmasi Keluar Sesi Admin",
       description:
-        "Apakah Anda yakin ingin keluar (logout) dari sesi Admin Portal iRent?",
+        "Apakah Anda yakin ingin keluar (logout) dari sesi Admin Portal Sewa iPhone?",
       confirmText: "Ya, Keluar Sesi",
       variant: "logout",
       onConfirm: async () => {
@@ -701,7 +701,7 @@ function AdminConsoleContent() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo.png"
-              alt="iRent"
+              alt="Sewa iPhone"
               className="h-full w-full object-contain animate-pulse"
             />
           </div>
@@ -725,18 +725,18 @@ function AdminConsoleContent() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logo.png"
-                alt="iRent Admin"
+                alt="Sewa iPhone Admin"
                 className="h-full w-full object-contain"
               />
             </div>
             <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#0071E3] pt-1">
-              IRENT ADMIN PORTAL
+              SEWA IPHONE ADMIN PORTAL
             </p>
             <h1 className="text-2xl font-bold text-[#1D1D1F]">
               Selamat Datang Admin
             </h1>
             <p className="text-[12.5px] text-[#6E6E73]">
-              Akses khusus manajemen operasional iRent.
+              Akses khusus manajemen operasional Sewa iPhone.
             </p>
           </div>
 
@@ -757,7 +757,7 @@ function AdminConsoleContent() {
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="admin@irent.id"
+                placeholder="admin@sewaiphone.id"
                 className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"
               />
             </div>
@@ -949,12 +949,12 @@ function AdminConsoleContent() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logo.png"
-                alt="iRent"
+                alt="Sewa iPhone"
                 className="h-9 w-9 rounded-xl object-contain bg-white p-1 border border-[#D2D2D7]/60 shadow-2xs"
               />
               <div>
                 <p className="text-[15px] font-bold leading-none text-[#1D1D1F]">
-                  iRent
+                  Sewa iPhone
                 </p>
                 <p className="text-[9.5px] font-bold uppercase tracking-widest text-[#86868B] mt-1">
                   ADMIN CONSOLE
@@ -1136,7 +1136,7 @@ function AdminConsoleContent() {
             <div className="space-y-8">
               <div className="flex items-center justify-between">
                 <h1 className="text-2xl sm:text-3xl font-bold text-[#1D1D1F]">
-                  Dashboard Admin iRent
+                  Dashboard Admin Sewa iPhone
                 </h1>
                 <button
                   type="button"
@@ -1765,7 +1765,7 @@ function AdminConsoleContent() {
                         </p>
                         <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug mt-0.5">
                           {selectedHubBranch.alamat ||
-                            `Hub Resmi iRent ${selectedHubBranch.kota}`}
+                            `Hub Resmi Sewa iPhone ${selectedHubBranch.kota}`}
                         </p>
                       </div>
                       <div>
@@ -2853,7 +2853,7 @@ export default function AdminConsolePage() {
         <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-6">
           <div className="apple-card rounded-3xl bg-white p-10 text-center space-y-3">
             <p className="text-[14px] font-bold text-[#1D1D1F]">
-              Memuat Admin Console iRent...
+              Memuat Admin Console Sewa iPhone...
             </p>
           </div>
         </div>

@@ -813,7 +813,7 @@ export function AdminKeuanganTab({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `Laporan-Keuangan-iRent-${
+    link.download = `Laporan-Keuangan-Sewa-iPhone-${
       onlySelectedBranch && selectedBranchId !== "all"
         ? selectedBranchId.slice(0, 6)
         : "Konsolidasi"
@@ -1536,10 +1536,10 @@ export function AdminLiveChatTab({
     }
 
     const prefillText = latestCatalog?.unit
-      ? `Halo Admin iRent, saya ingin melanjutkan pemesanan ${latestCatalog.unit}${
+      ? `Halo Admin Sewa iPhone, saya ingin melanjutkan pemesanan ${latestCatalog.unit}${
           latestCatalog.durasi ? ` (Paket ${latestCatalog.durasi})` : ""
         }${latestCatalog.cabang ? ` - ${latestCatalog.cabang}` : ""} dari Live Chat.`
-      : "Halo Admin iRent, saya ingin melanjutkan pemesanan sewa iPhone dari Live Chat.";
+      : "Halo Admin Sewa iPhone, saya ingin melanjutkan pemesanan sewa iPhone dari Live Chat.";
 
     const customNote = replyText.trim();
     const waPayloadMessage = buildWaCtaMessage(
@@ -2249,7 +2249,7 @@ export function AdminProfilTab({
 
         <div>
           <h1 className="text-2xl font-bold text-[#1D1D1F]">
-            {admin.full_name || "Administrator iRent"}
+            {admin.full_name || "Administrator Sewa iPhone"}
           </h1>
         </div>
 

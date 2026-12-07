@@ -154,7 +154,7 @@ export function Footer() {
             <div className="space-y-1.5 sm:space-y-2 text-[10.5px] sm:text-[12px]">
               <div>
                 <p className="font-semibold text-[#1D1D1F]">
-                  WhatsApp Admin iRent
+                  WhatsApp Admin Sewa iPhone
                 </p>
                 <a
                   href={waLink()}
@@ -178,7 +178,7 @@ export function Footer() {
         {/* Bottom Copyright Bar */}
         <div className="mt-5 sm:mt-8 flex flex-col items-center justify-center gap-2 border-t border-[#D2D2D7]/50 pt-4 sm:pt-6 text-[9.5px] sm:text-[11px] text-[#86868B] text-center sm:flex-row">
           <p>
-            © 2026 iRent. Hak Cipta Dilindungi. Layanan rental iPhone resmi &amp; bergaransi.
+            © 2026 Sewa iPhone. Hak Cipta Dilindungi. Layanan rental iPhone resmi &amp; bergaransi.
           </p>
         </div>
       </div>

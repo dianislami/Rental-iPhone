@@ -30,7 +30,7 @@ export function Navbar() {
   const navLinks = [
     { href: "/", label: "Beranda" },
     { href: "/katalog", label: "Katalog" },
-    { href: "/tentang-kami", label: "Tentang Kami & FAQ" },
+    { href: "/tentang-kami", label: "Tentang Kami" },
   ];
 
   const isActive = (href: string) => {
@@ -41,26 +41,26 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-50 w-full apple-glass border-b border-[#D2D2D7]/60">
-        <div className="mx-auto flex md:grid md:grid-cols-[1fr_auto_1fr] h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="relative mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Brand Logo */}
           <Link
             href="/"
             onClick={() => setMobileMenuOpen(false)}
-            className="flex items-center gap-2.5 group focus:outline-none md:justify-self-start"
+            className="flex items-center gap-2.5 group focus:outline-none shrink-0"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/logo.png"
-              alt="iRent Logo"
+              alt="Sewa iPhone Logo"
               className="h-8 w-8 rounded-lg object-contain transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-105"
             />
-            <span className="text-[17px] font-semibold tracking-tight text-[#1D1D1F]">
-              iRent
+            <span className="text-[17px] font-semibold tracking-tight text-[#1D1D1F] whitespace-nowrap">
+              Sewa iPhone
             </span>
           </Link>
 
-          {/* Center Desktop Links */}
-          <nav className="hidden md:flex md:justify-self-center items-center gap-7">
+          {/* Center Desktop Links — Mathematically dead-center regardless of left/right widths */}
+          <nav className="hidden md:flex items-center gap-7 absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap">
             {navLinks.map((item) => {
               const active = isActive(item.href);
               return (
@@ -80,12 +80,12 @@ export function Navbar() {
           </nav>
 
           {/* Right Actions */}
-          <div className="flex items-center gap-2.5 md:justify-self-end">
+          <div className="flex items-center gap-2.5 shrink-0">
             <ThemeToggle />
 
             <a
               href={waLink(
-                "Halo Admin iRent, saya ingin bertanya ketersediaan unit iPhone."
+                "Halo Admin Sewa iPhone, saya ingin bertanya ketersediaan unit iPhone."
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -184,7 +184,7 @@ export function Navbar() {
         >
           <a
             href={waLink(
-              "Halo Admin iRent, saya ingin bertanya ketersediaan unit iPhone."
+              "Halo Admin Sewa iPhone, saya ingin bertanya ketersediaan unit iPhone."
             )}
             target="_blank"
             rel="noopener noreferrer"

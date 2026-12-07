@@ -4,7 +4,7 @@ import "./fonts.css";
 import "./theme.css";
 
 export const metadata: Metadata = {
-  title: "iRent",
+  title: "Sewa iPhone",
   description:
     "Sewa iPhone seri terbaru untuk konten, liburan, atau event. Baterai 90%+, perlindungan AppleCare+ Shield, dan serah terima instan di 4 cabang resmi Aceh.",
   icons: {

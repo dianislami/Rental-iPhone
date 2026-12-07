@@ -55,7 +55,7 @@ export function AutoReplyBubble({
             </span>
             {isAdminView && (
               <span className="text-[10px] font-medium text-[#86868B]">
-                dikirim asisten iRent ke pengunjung
+                dikirim asisten Sewa iPhone ke pengunjung
               </span>
             )}
           </div>
@@ -170,7 +170,7 @@ export function WaCtaCard({ cta, variant = "visitor" }: WaCtaCardProps) {
             {cta.label || "Lanjutkan via WhatsApp"}
           </p>
           <p className="text-[11px] text-[#6E6E73] truncate">
-            Admin iRent{phoneLabel ? ` • ${phoneLabel}` : ""}
+            Admin Sewa iPhone{phoneLabel ? ` • ${phoneLabel}` : ""}
           </p>
         </div>
       </div>
