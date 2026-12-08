@@ -25,6 +25,7 @@ import {
   ClipboardListIcon,
   ClockIcon,
   EditIcon,
+  FileSpreadsheetIcon,
   FilterIcon,
   KeyIcon,
   MapPinIcon,
@@ -73,6 +74,7 @@ import {
   AdminProfilTab,
 } from "@/components/admin/AdminTabsSecondary";
 import { AdminMonthlyStatsSection } from "@/components/admin/AdminMonthlyStatsSection";
+import { exportTransactionsToExcel } from "@/lib/excel-export";
 
 type AdminTabId =
   | "dashboard"
@@ -2097,18 +2099,55 @@ function AdminConsoleContent() {
                   </h1>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRental(null);
-                    setRentalChatConvId(null);
-                    setRentalModalOpen(true);
-                  }}
-                  className="self-start sm:self-auto inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all cursor-pointer"
-                >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  <span>Tambah Transaksi</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    disabled={filteredRentals.length === 0}
+                    onClick={() => {
+                      const activeBranchObj = branches.find(
+                        (b) => b.id === txBranchFilter
+                      );
+                      const branchNameLabel =
+                        txBranchFilter === "all"
+                          ? "Semua Cabang"
+                          : activeBranchObj?.nama_cabang ||
+                            activeBranchObj?.kota ||
+                            "Cabang";
+                      const statusSuffix =
+                        txStatusFilter !== "all" ? ` (${txStatusFilter})` : "";
+                      exportTransactionsToExcel({
+                        rentals: filteredRentals,
+                        branches:
+                          txBranchFilter === "all"
+                            ? branches
+                            : activeBranchObj
+                            ? [activeBranchObj]
+                            : branches,
+                        filterLabel: `${branchNameLabel}${statusSuffix}`,
+                      });
+                      showToast(
+                        `✓ Berhasil mengekspor ${filteredRentals.length} transaksi ke file Excel.`
+                      );
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-white hover:bg-[#E8F2FF] border border-[#D2D2D7]/80 hover:border-[#0071E3]/40 disabled:opacity-45 disabled:cursor-not-allowed px-4 py-2.5 text-[12.5px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] shadow-2xs transition-all cursor-pointer"
+                  >
+                    <FileSpreadsheetIcon className="h-3.5 w-3.5 text-[#0071E3]" />
+                    <span>Export Excel</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRental(null);
+                      setRentalChatConvId(null);
+                      setRentalModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-5 py-2.5 text-[12.5px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all cursor-pointer"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    <span>Tambah Transaksi</span>
+                  </button>
+                </div>
               </div>
 
               {/* Branch Filter Tabs (Compact on Mobile, Prominent on Desktop) */}

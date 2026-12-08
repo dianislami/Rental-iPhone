@@ -4,12 +4,14 @@ import React, { useMemo, useState } from "react";
 import { CustomerSurveyRecord } from "@/lib/admin-types";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
 import { useClientMonthKey } from "@/lib/use-client-clock";
+import { exportSurveysToExcel } from "@/lib/excel-export";
 import {
   BarChartIcon,
   BriefcaseIcon,
-  SparklesIcon,
   CalendarIcon,
+  FileSpreadsheetIcon,
   MapPinIcon,
+  SparklesIcon,
   StarIcon,
   TargetIcon,
   UserIcon,
@@ -259,6 +261,24 @@ export function AdminSurveyStatsView({
             <BarChartIcon className="h-4 w-4" />
             <span>{filteredSurveys.length} Responden</span>
           </span>
+          <button
+            type="button"
+            disabled={filteredSurveys.length === 0}
+            onClick={() => {
+              const periodLabel =
+                selectedMonth === "all"
+                  ? "Semua Bulan"
+                  : formatSurveyMonth(selectedMonth);
+              exportSurveysToExcel({
+                surveys: filteredSurveys,
+                periodLabel,
+              });
+            }}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-45 disabled:cursor-not-allowed px-4 text-[12px] font-semibold text-white shadow-sm shadow-[#0071E3]/25 transition-all cursor-pointer"
+          >
+            <FileSpreadsheetIcon className="h-3.5 w-3.5" />
+            <span>Export Excel</span>
+          </button>
         </div>
       </div>
 
