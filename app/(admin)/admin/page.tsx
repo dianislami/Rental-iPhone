@@ -447,6 +447,46 @@ function AdminConsoleContent() {
           });
           const json = await res.json();
           if (!res.ok || !json.success) {
+            // Jika unit punya riwayat transaksi selesai/dibatalkan (bukan aktif), tawarkan arsipkan/nonaktifkan langsung
+            if (
+              res.status === 409 &&
+              json.has_rentals &&
+              (!json.active_rentals || json.active_rentals === 0) &&
+              unit.status !== "nonaktif"
+            ) {
+              setTimeout(() => {
+                setConfirmDialog({
+                  title: "Unit Memiliki Riwayat Transaksi",
+                  description: `Unit "${unit.nama_unit}" (${unit.storage} • ${unit.warna}) pernah digunakan pada ${json.total_rentals || "beberapa"} riwayat transaksi sehingga tidak dapat dihapus permanen demi keutuhan laporan keuangan. Apakah Anda ingin menonaktifkan (mengarsipkan) unit ini agar hilang dari katalog publik?`,
+                  confirmText: "Ya, Nonaktifkan (Arsipkan)",
+                  variant: "primary",
+                  onConfirm: async () => {
+                    try {
+                      const patchRes = await fetch(`/api/iphones/${unit.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ status: "nonaktif" }),
+                      });
+                      const patchJson = await patchRes.json();
+                      if (!patchRes.ok || !patchJson.success) {
+                        showToast(
+                          `⚠️ ${patchJson.message || "Gagal menonaktifkan unit."}`
+                        );
+                        return;
+                      }
+                      showToast(
+                        "✓ Unit berhasil dinonaktifkan (diarsipkan) dan disembunyikan dari katalog publik."
+                      );
+                      fetchAllAdminData();
+                    } catch {
+                      showToast("⚠️ Gagal menonaktifkan unit.");
+                    }
+                  },
+                });
+              }, 50);
+              return;
+            }
+
             showToast(`⚠️ ${json.message || "Gagal menghapus unit iPhone."}`);
             return;
           }

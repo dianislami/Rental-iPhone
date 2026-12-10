@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { uploadIphoneImage } from "@/lib/supabase/iphone-storage";
 
 // GET: Mengambil seluruh data iPhone
 export async function GET() {
@@ -42,21 +43,35 @@ export async function GET() {
       );
     }
 
-    // Ambil jumlah pemesanan (transaksi non-dibatalkan) per unit untuk urutan laris/populer
+    // Ambil jumlah pemesanan (transaksi non-dibatalkan)
+    // per unit untuk urutan laris/populer
     const rentalCountMap = new Map<string, number>();
+
     try {
-      const rpcRes = await supabase.rpc("get_iphone_rental_counts");
+      const rpcRes = await supabase.rpc(
+        "get_iphone_rental_counts"
+      );
+
       if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-        rpcRes.data.forEach((row: Record<string, unknown>) => {
-          const id = typeof row.iphone_id === "string" ? row.iphone_id : "";
-          const count = Number(row.rental_count) || 0;
-          if (id) rentalCountMap.set(id, count);
-        });
+        rpcRes.data.forEach(
+          (row: Record<string, unknown>) => {
+            const id =
+              typeof row.iphone_id === "string"
+                ? row.iphone_id
+                : "";
+
+            const count = Number(row.rental_count) || 0;
+
+            if (id) rentalCountMap.set(id, count);
+          }
+        );
       } else {
-        const { data: rentalRows, error: rentalErr } = await supabase
-          .from("rentals")
-          .select("iphone_id")
-          .neq("status_sewa", "dibatalkan");
+        const { data: rentalRows, error: rentalErr } =
+          await supabase
+            .from("rentals")
+            .select("iphone_id")
+            .neq("status_sewa", "dibatalkan");
+
         if (!rentalErr && Array.isArray(rentalRows)) {
           rentalRows.forEach((row) => {
             if (row.iphone_id) {
@@ -69,7 +84,8 @@ export async function GET() {
         }
       }
     } catch {
-      // Fallback aman bila RLS membatasi akses tabel rentals untuk publik
+      // Fallback aman bila RLS membatasi akses tabel rentals
+      // untuk publik
     }
 
     const enrichedData = data.map((unit) => ({
@@ -84,7 +100,10 @@ export async function GET() {
         total: enrichedData.length,
         data: enrichedData,
       },
-      { status: 200, headers: { "Cache-Control": "no-store" } }
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      }
     );
   } catch (error) {
     console.error("GET IPHONES API ERROR:", error);
@@ -229,6 +248,46 @@ export async function POST(request: NextRequest) {
     // 8. Menyimpan data
     const supabase = await createClient();
 
+    let imageUrl = body.image_url?.trim() || null;
+    let uploadedFilePath: string | null = null;
+
+    // Upload gambar Base64 ke Supabase Storage
+    if (imageUrl?.startsWith("data:")) {
+      if (!imageUrl.startsWith("data:image/")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Format gambar tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      try {
+        const uploaded = await uploadIphoneImage(
+          supabase,
+          imageUrl
+        );
+
+        imageUrl = uploaded.publicUrl;
+        uploadedFilePath = uploaded.filePath;
+      } catch (error) {
+        console.error("UPLOAD IPHONE IMAGE ERROR:", error);
+
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Gagal mengunggah gambar.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Simpan data unit dengan URL Storage
     const { data, error } = await supabase
       .from("iphones")
       .insert({
@@ -240,13 +299,27 @@ export async function POST(request: NextRequest) {
         battery_health: body.battery_health.trim(),
         status,
         deskripsi: body.deskripsi?.trim() || null,
-        image_url: body.image_url?.trim() || null,
+        image_url: imageUrl,
         display_order: displayOrder,
       })
       .select()
       .single();
 
     if (error) {
+      // Hapus file baru jika penyimpanan database gagal
+      if (uploadedFilePath) {
+        const { error: cleanupError } = await supabase.storage
+          .from("iphone-images")
+          .remove([uploadedFilePath]);
+
+        if (cleanupError) {
+          console.error(
+            "CLEANUP IMAGE ERROR:",
+            cleanupError
+          );
+        }
+      }
+
       console.error("CREATE IPHONE ERROR:", error);
 
       return NextResponse.json(

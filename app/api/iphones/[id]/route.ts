@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { uploadIphoneImage } from "@/lib/supabase/iphone-storage";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -43,14 +44,20 @@ export async function GET(
       console.error("GET IPHONE DETAIL ERROR:", error);
 
       return NextResponse.json(
-        { success: false, message: "Gagal mengambil detail iPhone." },
+        {
+          success: false,
+          message: "Gagal mengambil detail iPhone.",
+        },
         { status: 500 }
       );
     }
 
     if (!data) {
       return NextResponse.json(
-        { success: false, message: "Unit iPhone tidak ditemukan." },
+        {
+          success: false,
+          message: "Unit iPhone tidak ditemukan.",
+        },
         { status: 404 }
       );
     }
@@ -67,7 +74,10 @@ export async function GET(
     console.error("GET IPHONE ERROR:", error);
 
     return NextResponse.json(
-      { success: false, message: "Terjadi kesalahan pada server." },
+      {
+        success: false,
+        message: "Terjadi kesalahan pada server.",
+      },
       { status: 500 }
     );
   }
@@ -244,12 +254,70 @@ export async function PATCH(
 
     const supabase = await createClient();
 
+    let uploadedFilePath: string | null = null;
+
+    // Jika admin mengganti gambar, upload ke Supabase Storage
+    if (
+      typeof updates.image_url === "string" &&
+      updates.image_url.startsWith("data:")
+    ) {
+      if (!updates.image_url.startsWith("data:image/")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Format gambar tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      try {
+        const uploaded = await uploadIphoneImage(
+          supabase,
+          updates.image_url
+        );
+
+        updates.image_url = uploaded.publicUrl;
+        uploadedFilePath = uploaded.filePath;
+      } catch (error) {
+        console.error("UPLOAD IPHONE IMAGE ERROR:", error);
+
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Gagal mengunggah gambar.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Perbarui database
     const { data, error } = await supabase
       .from("iphones")
       .update(updates)
       .eq("id", id)
       .select()
       .maybeSingle();
+
+    // Bersihkan gambar baru jika update database gagal
+    if (error || !data) {
+      if (uploadedFilePath) {
+        const { error: cleanupError } = await supabase.storage
+          .from("iphone-images")
+          .remove([uploadedFilePath]);
+
+        if (cleanupError) {
+          console.error(
+            "CLEANUP IMAGE ERROR:",
+            cleanupError
+          );
+        }
+      }
+    }
 
     if (error) {
       console.error("UPDATE IPHONE ERROR:", error);
@@ -285,7 +353,10 @@ export async function PATCH(
     console.error("UPDATE IPHONE ERROR:", error);
 
     return NextResponse.json(
-      { success: false, message: "Terjadi kesalahan pada server." },
+      {
+        success: false,
+        message: "Terjadi kesalahan pada server.",
+      },
       { status: 500 }
     );
   }
@@ -319,6 +390,59 @@ export async function DELETE(
 
     const supabase = await createClient();
 
+    // 1. Cek apakah unit masih terhubung dengan transaksi rental
+    const { data: relatedRentals, error: rentalCheckError } = await supabase
+      .from("rentals")
+      .select("id, status_sewa")
+      .eq("iphone_id", id);
+
+    if (rentalCheckError) {
+      console.error("CHECK RENTALS BEFORE DELETE IPHONE ERROR:", rentalCheckError);
+    }
+
+    if (Array.isArray(relatedRentals) && relatedRentals.length > 0) {
+      const activeCount = relatedRentals.filter(
+        (r) =>
+          r.status_sewa === "sedang_disewa" || r.status_sewa === "terjadwal"
+      ).length;
+
+      return NextResponse.json(
+        {
+          success: false,
+          has_rentals: true,
+          total_rentals: relatedRentals.length,
+          active_rentals: activeCount,
+          message:
+            activeCount > 0
+              ? `Unit tidak dapat dihapus karena masih memiliki ${activeCount} transaksi aktif/terjadwal. Selesaikan atau batalkan transaksi terlebih dahulu.`
+              : `Unit memiliki ${relatedRentals.length} riwayat transaksi sewa sehingga tidak bisa dihapus permanen agar laporan keuangan tetap utuh. Ubah status unit menjadi Nonaktif (Arsip) untuk menyembunyikannya dari katalog.`,
+        },
+        { status: 409 }
+      );
+    }
+
+    // 2. Hapus seluruh varian harga milik unit ini terlebih dahulu agar tidak terblokir foreign key (23503)
+    const { error: deleteVariantsError } = await supabase
+      .from("price_variants")
+      .delete()
+      .eq("iphone_id", id);
+
+    if (deleteVariantsError) {
+      console.error("DELETE IPHONE VARIANTS ERROR:", deleteVariantsError);
+      if (deleteVariantsError.code === "23503") {
+        return NextResponse.json(
+          {
+            success: false,
+            has_rentals: true,
+            message:
+              "Varian harga unit ini masih digunakan oleh riwayat transaksi sewa. Nonaktifkan (arsipkan) unit untuk menyembunyikannya dari katalog.",
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 3. Hapus unit iPhone dari tabel iphones
     const { data, error } = await supabase
       .from("iphones")
       .delete()
@@ -333,7 +457,9 @@ export async function DELETE(
         return NextResponse.json(
           {
             success: false,
-            message: "Unit tidak dapat dihapus karena masih digunakan oleh data lain.",
+            has_rentals: true,
+            message:
+              "Unit tidak dapat dihapus permanen karena masih digunakan oleh riwayat transaksi. Anda dapat menonaktifkan (mengarsipkan) unit agar tidak tampil di katalog.",
           },
           { status: 409 }
         );
@@ -370,7 +496,10 @@ export async function DELETE(
     console.error("DELETE IPHONE ERROR:", error);
 
     return NextResponse.json(
-      { success: false, message: "Terjadi kesalahan pada server." },
+      {
+        success: false,
+        message: "Terjadi kesalahan pada server.",
+      },
       { status: 500 }
     );
   }
