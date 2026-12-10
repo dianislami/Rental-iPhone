@@ -3,18 +3,20 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   async rewrites() {
-    return [
-      {
-        source: "/",
-        has: [
-          {
-            type: "host",
-            value: "admin.sewaiphoneaceh.com",
-          },
-        ],
-        destination: "/admin",
-      },
-    ];
+    return {
+      beforeFiles: [
+        {
+          source: "/",
+          has: [
+            {
+              type: "host",
+              value: "admin.sewaiphoneaceh.com",
+            },
+          ],
+          destination: "/admin",
+        },
+      ],
+    };
   },
 
   experimental: {
