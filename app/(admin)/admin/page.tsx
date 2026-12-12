@@ -453,6 +453,8 @@ function AdminConsoleContent() {
         setLoginError(json.message || "Email atau password admin tidak valid.");
         return;
       }
+      // Login ulang selalu masuk ke Dashboard sebagai halaman awal
+      setActiveTab("dashboard");
       await checkAdminSession();
     } catch {
       setLoginError("Gagal menghubungi server autentikasi.");
@@ -474,6 +476,12 @@ function AdminConsoleContent() {
           await fetch("/api/auth/logout", { method: "POST" });
           setAdmin(null);
           setLoginPassword("");
+          setActiveTab("dashboard");
+          try {
+            sessionStorage.removeItem("sewa-iphone-admin-tab");
+          } catch {
+            // Ignore
+          }
           showToast("✓ Anda telah keluar dari sesi Admin.");
         } catch {
           showToast("⚠️ Gagal keluar dari sesi Admin.");
