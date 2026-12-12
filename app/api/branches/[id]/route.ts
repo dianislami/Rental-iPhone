@@ -171,6 +171,32 @@ export async function PATCH(
 
     const supabase = await createClient();
 
+    // Validasi nama cabang tidak boleh sama persis dengan cabang lain yang sudah ada
+    if (updates.nama_cabang) {
+      const { data: existingBranches, error: checkErr } = await supabase
+        .from("branches")
+        .select("id, nama_cabang");
+
+      if (!checkErr && Array.isArray(existingBranches)) {
+        const normalizedTarget = updates.nama_cabang.toLowerCase();
+        const isDuplicate = existingBranches.some(
+          (b) =>
+            b.id !== id &&
+            (b.nama_cabang || "").trim().toLowerCase() === normalizedTarget
+        );
+        if (isDuplicate) {
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                "Nama cabang sudah terdaftar. Tidak boleh sama persis dengan cabang yang sudah ada.",
+            },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
     const { data, error } = await supabase
       .from("branches")
       .update(updates)

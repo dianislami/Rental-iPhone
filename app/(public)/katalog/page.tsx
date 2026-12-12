@@ -9,7 +9,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { Footer } from "@/components/public/Footer";
 import { CameraIcon } from "@/components/ui/Icons";
@@ -27,10 +27,13 @@ import {
 import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
 function CatalogContent() {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchParamsKey = searchParams.toString();
   const initialKota = searchParams.get("kota") || "Semua";
-  const initialBranchId = searchParams.get("branch") || "";
+  const initialBranchId =
+    searchParams.get("branch") || searchParams.get("branch_id") || "";
   const initialModel = searchParams.get("model") || "Semua Model";
 
   const [units, setUnits] = useState<IphoneUnit[]>([]);
@@ -47,14 +50,45 @@ function CatalogContent() {
   const [sortDropdownOpen, setSortDropdownOpen] = useState<boolean>(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Sinkronisasi filter cabang ke URL query params agar tetap tersimpan saat halaman di-refresh
+  const applyBranchSelection = useCallback(
+    (nextKota: string, nextBranchId: string) => {
+      setSelectedKota(nextKota);
+      setSelectedBranchId(nextBranchId);
+
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("branch_id");
+      if (nextKota === "Semua" && !nextBranchId) {
+        params.delete("kota");
+        params.delete("branch");
+      } else {
+        if (nextKota && nextKota !== "Semua") {
+          params.set("kota", nextKota);
+        } else {
+          params.delete("kota");
+        }
+        if (nextBranchId) {
+          params.set("branch", nextBranchId);
+        } else {
+          params.delete("branch");
+        }
+      }
+      const nextQuery = params.toString();
+      const nextUrl = nextQuery ? `${pathname}?${nextQuery}` : pathname;
+      router.replace(nextUrl, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
+
   // Sinkronisasi filter jika query parameter URL berubah (tanpa setState di useEffect)
   if (prevParamsKey !== searchParamsKey) {
     setPrevParamsKey(searchParamsKey);
     const kotaParam = searchParams.get("kota");
-    const branchParam = searchParams.get("branch");
+    const branchParam =
+      searchParams.get("branch") ?? searchParams.get("branch_id");
     const modelParam = searchParams.get("model");
-    if (kotaParam) setSelectedKota(kotaParam);
-    if (branchParam !== null) setSelectedBranchId(branchParam);
+    setSelectedKota(kotaParam || "Semua");
+    setSelectedBranchId(branchParam || "");
     if (modelParam) setSelectedFilter(modelParam);
   }
 
@@ -262,10 +296,7 @@ function CatalogContent() {
             <div className="inline-flex flex-nowrap items-center gap-1 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar rounded-full bg-[#F5F5F7] p-1 sm:p-1.5 border border-[#D2D2D7]/60">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedKota("Semua");
-                  setSelectedBranchId("");
-                }}
+                onClick={() => applyBranchSelection("Semua", "")}
                 className={`shrink-0 whitespace-nowrap inline-flex items-center rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all duration-300 cursor-pointer ${
                   selectedKota === "Semua" && !selectedBranchId
                     ? "bg-[#0071E3] text-white shadow-xs"
@@ -287,11 +318,9 @@ function CatalogContent() {
                     type="button"
                     onClick={() => {
                       if (active) {
-                        setSelectedKota("Semua");
-                        setSelectedBranchId("");
+                        applyBranchSelection("Semua", "");
                       } else {
-                        setSelectedKota(branch.kota);
-                        setSelectedBranchId(branch.id);
+                        applyBranchSelection(branch.kota, branch.id);
                       }
                     }}
                     className={`shrink-0 whitespace-nowrap inline-flex items-center rounded-full px-2.5 py-1 sm:px-4 sm:py-1.5 text-[10.5px] sm:text-[12px] font-semibold transition-all duration-300 cursor-pointer ${
@@ -446,20 +475,20 @@ function CatalogContent() {
       <section className="bg-[#F5F5F7] py-12 sm:py-16">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           {loading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <div
                   key={n}
-                  className="overflow-hidden rounded-[28px] bg-white border border-[#D2D2D7]/50 animate-pulse flex flex-col"
+                  className="overflow-hidden rounded-[22px] sm:rounded-[28px] bg-white border border-[#D2D2D7]/50 animate-pulse flex flex-col"
                 >
-                  <div className="h-[250px] sm:h-[280px] w-full bg-[#F5F5F7]" />
-                  <div className="p-5 space-y-3">
-                    <div className="h-3.5 w-1/2 rounded bg-[#F5F5F7]" />
-                    <div className="h-5 w-2/3 rounded bg-[#F5F5F7]" />
-                    <div className="h-4 w-full rounded bg-[#F5F5F7]" />
-                    <div className="pt-3 border-t border-[#F5F5F7] space-y-3">
-                      <div className="h-6 w-1/2 rounded bg-[#F5F5F7]" />
-                      <div className="h-10 w-full rounded-full bg-[#E8F2FF]" />
+                  <div className="h-44 sm:h-[260px] lg:h-[280px] w-full bg-[#F5F5F7]" />
+                  <div className="p-3 sm:p-5 space-y-2.5 sm:space-y-3">
+                    <div className="h-3 sm:h-3.5 w-1/2 rounded bg-[#F5F5F7]" />
+                    <div className="h-4 sm:h-5 w-2/3 rounded bg-[#F5F5F7]" />
+                    <div className="h-3.5 sm:h-4 w-full rounded bg-[#F5F5F7]" />
+                    <div className="pt-2.5 sm:pt-3 border-t border-[#F5F5F7] space-y-2.5 sm:space-y-3">
+                      <div className="h-5 sm:h-6 w-1/2 rounded bg-[#F5F5F7]" />
+                      <div className="h-8 sm:h-10 w-full rounded-full bg-[#E8F2FF]" />
                     </div>
                   </div>
                 </div>
@@ -481,8 +510,7 @@ function CatalogContent() {
                 <button
                   type="button"
                   onClick={() => {
-                    setSelectedKota("Semua");
-                    setSelectedBranchId("");
+                    applyBranchSelection("Semua", "");
                     setSelectedFilter("Semua Model");
                     setSearchQuery("");
                   }}
@@ -493,7 +521,7 @@ function CatalogContent() {
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
               {filteredGroups.map((group) => {
                 const unit = group.primaryUnit;
                 const hasDiscount = Boolean(
@@ -512,13 +540,13 @@ function CatalogContent() {
                   <Link
                     key={group.groupKey}
                     href={`/katalog/${unit.id}`}
-                    className={`group flex flex-col overflow-hidden rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 ${
+                    className={`group flex flex-col overflow-hidden rounded-[22px] sm:rounded-[28px] p-0 cursor-pointer hover:-translate-y-0.5 ${
                       hasDiscount ? "apple-card-promo" : "apple-card bg-white"
                     }`}
                   >
                     {/* Full-Bleed Tall Product Image Area (Zero Padding) + Top Overlay Badges */}
                     <div
-                      className={`relative flex h-[250px] sm:h-[280px] w-full items-center justify-center overflow-hidden p-0 ${
+                      className={`relative flex h-44 sm:h-[260px] lg:h-[280px] w-full items-center justify-center overflow-hidden p-0 ${
                         unit.image_url
                           ? "catalog-photo-stage"
                           : hasDiscount
@@ -527,10 +555,10 @@ function CatalogContent() {
                       }`}
                     >
                       {/* Top-Left Status/Promo & Top-Right Branch Overlay Badges */}
-                      <div className="pointer-events-none absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                      <div className="pointer-events-none absolute top-2 sm:top-3 inset-x-2 sm:inset-x-3 z-10 flex items-center justify-between gap-1.5 sm:gap-2">
+                        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                           <span
-                            className={`inline-flex items-center rounded-full px-3 py-1 text-[10.5px] font-semibold tracking-wide ${
+                            className={`inline-flex items-center rounded-full px-2 sm:px-3 py-0.5 sm:py-1 text-[8.5px] sm:text-[10.5px] font-semibold tracking-wide truncate ${
                               unit.status === "perawatan"
                                 ? "catalog-badge-amber"
                                 : unit.status === "nonaktif"
@@ -548,14 +576,14 @@ function CatalogContent() {
                           </span>
 
                           {group.totalStock > 1 && (
-                            <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold shrink-0">
+                            <span className="catalog-badge-branch inline-flex items-center rounded-full px-1.5 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10px] font-semibold shrink-0">
                               {group.totalStock} Unit
                             </span>
                           )}
                         </div>
 
                         {branchLabel && (
-                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2.5 py-1 text-[10.5px] font-medium max-w-[46%] truncate">
+                          <span className="catalog-badge-branch inline-flex items-center rounded-full px-2 sm:px-2.5 py-0.5 sm:py-1 text-[8px] sm:text-[10.5px] font-medium max-w-[44%] truncate">
                             {branchLabel}
                           </span>
                         )}
@@ -572,28 +600,28 @@ function CatalogContent() {
                     </div>
 
                     {/* Bottom Card Info, Price & CTA */}
-                    <div className="flex flex-1 flex-col justify-between p-5">
+                    <div className="flex flex-1 flex-col justify-between p-3 sm:p-5">
                       <div>
                         {/* Storage, Battery Health & Multi-Color Swatches */}
                         {group.totalStock > 1 ? (
-                          <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[#6E6E73] mb-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[9.5px] sm:text-[11.5px] font-medium text-[#6E6E73] mb-1 sm:mb-1.5">
                             <span className="inline-flex items-center gap-1">
                               {group.uniqueColors.slice(0, 5).map((c) => (
                                 <span
                                   key={c.unitId}
                                   title={c.warna}
-                                  className="h-3 w-3 rounded-full border border-black/20 shadow-inner"
+                                  className="h-2.5 w-2.5 sm:h-3 sm:w-3 rounded-full border border-black/20 shadow-inner"
                                   style={{ backgroundColor: c.colorHex }}
                                 />
                               ))}
                             </span>
                             <span className="truncate">
                               {group.uniqueStorages.join(" / ")} •{" "}
-                              {group.totalStock} Pilihan Unit
+                              {group.totalStock} Unit
                             </span>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#6E6E73] mb-1">
+                          <div className="flex items-center gap-1 text-[9.5px] sm:text-[11.5px] font-medium text-[#6E6E73] mb-0.5 sm:mb-1">
                             <span className="truncate">
                               {unit.storage} • BH {unit.battery_health}
                               {unit.warna ? ` • ${unit.warna}` : ""}
@@ -602,12 +630,12 @@ function CatalogContent() {
                         )}
 
                         {/* Unit Title */}
-                        <h2 className="text-[20px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors">
+                        <h2 className="text-[14.5px] sm:text-[20px] font-bold tracking-tight text-[#1D1D1F] group-hover:text-[#0071E3] transition-colors leading-snug truncate">
                           {unit.nama_unit}
                         </h2>
 
                         {unit.deskripsi && (
-                          <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-[#6E6E73]">
+                          <p className="mt-1 sm:mt-1.5 line-clamp-2 text-[10.5px] sm:text-[12.5px] leading-relaxed text-[#6E6E73]">
                             {unit.deskripsi}
                           </p>
                         )}
@@ -615,7 +643,7 @@ function CatalogContent() {
 
                       {/* Bottom Price & Full-Width Detail CTA */}
                       <div
-                        className={`mt-5 pt-4 border-t ${
+                        className={`mt-3 sm:mt-5 pt-2.5 sm:pt-4 border-t ${
                           hasDiscount
                             ? "border-[#0071E3]/15"
                             : "border-[#F5F5F7]"
@@ -624,21 +652,21 @@ function CatalogContent() {
                         {unit.original_price_per_day &&
                         unit.price_per_day &&
                         unit.original_price_per_day > unit.price_per_day ? (
-                          <div className="flex items-center gap-1.5 mb-0.5">
-                            <span className="text-[12px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
+                          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 mb-0.5">
+                            <span className="text-[9.5px] sm:text-[12px] font-medium line-through decoration-[#86868B]/80 decoration-[1.5px] text-[#86868B]">
                               {formatRupiah(unit.original_price_per_day)}
                             </span>
                             {unit.discount_percent && (
-                              <span className="rounded-full bg-[#E8F2FF] px-2 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                              <span className="rounded-full bg-[#E8F2FF] px-1.5 sm:px-2 py-0.5 text-[8.5px] sm:text-[10px] font-bold text-[#0071E3]">
                                 -{unit.discount_percent}%
                               </span>
                             )}
                           </div>
                         ) : null}
 
-                        <div className="mb-3.5 flex items-baseline gap-1.5">
+                        <div className="mb-2.5 sm:mb-3.5 flex flex-wrap items-baseline gap-x-1 gap-y-0">
                           <span
-                            className={`text-[22px] font-bold tracking-tight ${
+                            className={`text-[15px] sm:text-[22px] font-bold tracking-tight ${
                               hasDiscount ? "text-[#0071E3]" : "text-[#1D1D1F]"
                             }`}
                           >
@@ -647,14 +675,17 @@ function CatalogContent() {
                               : "Hubungi Kami"}
                           </span>
                           {unit.price_per_day && (
-                            <span className="text-[12px] text-[#86868B]">
+                            <span className="text-[9.5px] sm:text-[12px] text-[#86868B]">
                               / {unit.display_variant_name || "hari"}
                             </span>
                           )}
                         </div>
 
-                        <span className="flex w-full items-center justify-center gap-2 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] py-2.5 text-[13px] font-semibold text-white shadow-xs transition-all duration-200">
-                          Lihat Detail Unit
+                        <span className="flex w-full items-center justify-center gap-1.5 sm:gap-2 rounded-full bg-[#0071E3] group-hover:bg-[#0077ED] py-2 sm:py-2.5 text-[11px] sm:text-[13px] font-semibold text-white shadow-xs transition-all duration-200">
+                          <span className="sm:hidden">Detail Unit</span>
+                          <span className="hidden sm:inline">
+                            Lihat Detail Unit
+                          </span>
                           <span className="transition-transform duration-200 group-hover:translate-x-0.5">
                             →
                           </span>

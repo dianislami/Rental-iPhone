@@ -46,6 +46,7 @@ import {
   formatRupiah,
   getCatalogGroupKey,
   getColorHex,
+  getDisplayOrderRank,
 } from "@/lib/public-data";
 import {
   AdminProfile,
@@ -75,6 +76,7 @@ import {
 } from "@/components/admin/AdminTabsSecondary";
 import { AdminMonthlyStatsSection } from "@/components/admin/AdminMonthlyStatsSection";
 import { exportTransactionsToExcel } from "@/lib/excel-export";
+import { broadcastCatalogUpdate } from "@/lib/use-catalog-realtime";
 
 type AdminTabId =
   | "dashboard"
@@ -426,6 +428,7 @@ function AdminConsoleContent() {
             return;
           }
           showToast("✓ Cabang berhasil dihapus.");
+          broadcastCatalogUpdate("branch-deleted");
           fetchAllAdminData();
         } catch {
           showToast("⚠️ Gagal menghapus cabang.");
@@ -477,6 +480,7 @@ function AdminConsoleContent() {
                       showToast(
                         "✓ Unit berhasil dinonaktifkan (diarsipkan) dan disembunyikan dari katalog publik."
                       );
+                      broadcastCatalogUpdate("unit-archived");
                       fetchAllAdminData();
                     } catch {
                       showToast("⚠️ Gagal menonaktifkan unit.");
@@ -491,6 +495,7 @@ function AdminConsoleContent() {
             return;
           }
           showToast("✓ Unit iPhone berhasil dihapus.");
+          broadcastCatalogUpdate("unit-deleted");
           fetchAllAdminData();
         } catch {
           showToast("⚠️ Gagal menghapus unit iPhone.");
@@ -518,6 +523,7 @@ function AdminConsoleContent() {
             return;
           }
           showToast("✓ Transaksi penyewaan berhasil dibatalkan.");
+          broadcastCatalogUpdate("rental-cancelled");
           fetchAllAdminData();
         } catch {
           showToast("⚠️ Gagal membatalkan transaksi.");
@@ -610,25 +616,32 @@ function AdminConsoleContent() {
     };
   }, [branches, iphones, rentals, expenses, activeRentedIphoneIds]);
 
-  // Filtered units for Cabang & Unit tab
+  // Filtered units for Cabang & Unit tab (display_order 1 paling atas, 0 otomatis di bawah)
   const filteredInventoryUnits = useMemo(() => {
-    return iphones.filter((u) => {
-      if (
-        selectedHubBranchId !== "all" &&
-        u.branch_id !== selectedHubBranchId
-      ) {
-        return false;
-      }
-      if (unitStatusFilter !== "all" && u.status !== unitStatusFilter) {
-        return false;
-      }
-      const q = (unitSearch || globalSearch).trim().toLowerCase();
-      if (q) {
-        const hay = `${u.nama_unit} ${u.tipe} ${u.storage} ${u.warna}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return iphones
+      .filter((u) => {
+        if (
+          selectedHubBranchId !== "all" &&
+          u.branch_id !== selectedHubBranchId
+        ) {
+          return false;
+        }
+        if (unitStatusFilter !== "all" && u.status !== unitStatusFilter) {
+          return false;
+        }
+        const q = (unitSearch || globalSearch).trim().toLowerCase();
+        if (q) {
+          const hay =
+            `${u.nama_unit} ${u.tipe} ${u.storage} ${u.warna}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          getDisplayOrderRank(a.display_order) -
+          getDisplayOrderRank(b.display_order)
+      );
   }, [
     iphones,
     selectedHubBranchId,
@@ -2851,9 +2864,11 @@ function AdminConsoleContent() {
       <BranchModal
         open={branchModalOpen}
         initialBranch={editingBranch}
+        existingBranches={branches}
         onClose={() => setBranchModalOpen(false)}
         onSaved={() => {
           showToast("✓ Data cabang berhasil disimpan ke database.");
+          broadcastCatalogUpdate("branch-saved");
           fetchAllAdminData();
         }}
       />
@@ -2874,6 +2889,7 @@ function AdminConsoleContent() {
         }}
         onSaved={() => {
           showToast("✓ Data unit iPhone & varian harga berhasil disimpan.");
+          broadcastCatalogUpdate("unit-saved");
           fetchAllAdminData();
         }}
       />
@@ -2889,6 +2905,7 @@ function AdminConsoleContent() {
         onClose={() => setRentalModalOpen(false)}
         onSaved={() => {
           showToast("✓ Data transaksi rental berhasil disimpan.");
+          broadcastCatalogUpdate("rental-saved");
           fetchAllAdminData();
         }}
       />

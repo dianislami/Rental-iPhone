@@ -48,6 +48,7 @@ import {
 interface BranchModalProps {
   open: boolean;
   initialBranch: Branch | null;
+  existingBranches?: Branch[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -64,6 +65,7 @@ export function BranchModal(props: BranchModalProps) {
 
 function BranchModalInner({
   initialBranch,
+  existingBranches = [],
   onClose,
   onSaved,
 }: BranchModalProps) {
@@ -77,8 +79,24 @@ function BranchModalInner({
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!namaCabang.trim() || !kota.trim()) {
+    const trimmedName = namaCabang.trim();
+    const trimmedKota = kota.trim();
+    if (!trimmedName || !trimmedKota) {
       setError("Nama cabang dan kota wajib diisi.");
+      return;
+    }
+
+    // Validasi nama cabang tidak boleh sama persis dengan cabang yang sudah terdaftar
+    const normalizedName = trimmedName.toLowerCase();
+    const isDuplicateBranch = existingBranches.some(
+      (b) =>
+        b.id !== initialBranch?.id &&
+        (b.nama_cabang || "").trim().toLowerCase() === normalizedName
+    );
+    if (isDuplicateBranch) {
+      setError(
+        "Nama cabang sudah terdaftar. Tidak boleh sama persis dengan cabang yang sudah ada."
+      );
       return;
     }
 
@@ -388,8 +406,8 @@ function IphoneUnitModalInner({
     () => sourceUnit?.storage || defaultSpec.storages[0]
   );
   const [warna, setWarna] = useState(() => initialCloneColor);
-  const [batteryHealth, setBatteryHealth] = useState(
-    () => initialUnit?.battery_health || "100%"
+  const [batteryHealth, setBatteryHealth] = useState(() =>
+    (initialUnit?.battery_health || "100").replace(/\D/g, "")
   );
   const [status, setStatus] = useState<"aktif" | "perawatan" | "nonaktif">(
     () => initialUnit?.status || "aktif"
@@ -1149,9 +1167,19 @@ function IphoneUnitModalInner({
       return;
     }
 
-    const formattedBh = batteryHealth.trim().includes("%")
-      ? batteryHealth.trim()
-      : `${batteryHealth.trim()}%`;
+    const bhDigits = batteryHealth.trim().replace(/%$/, "");
+    if (!/^\d{1,3}$/.test(bhDigits)) {
+      setError(
+        "Battery Health wajib berupa angka antara 0% sampai 100% (tanpa huruf atau tanda minus)."
+      );
+      return;
+    }
+    const bhNumeric = Number(bhDigits);
+    if (!Number.isInteger(bhNumeric) || bhNumeric < 0 || bhNumeric > 100) {
+      setError("Battery Health harus bernilai antara 0% hingga 100%.");
+      return;
+    }
+    const formattedBh = `${bhNumeric}%`;
 
     setSaving(true);
     setError(null);
@@ -1365,17 +1393,58 @@ function IphoneUnitModalInner({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[12px] font-semibold text-[#1D1D1F]">
-                    Battery Health
+                    Battery Health <span className="text-[#0071E3]">*</span>
                   </label>
+                  <span className="text-[10px] font-medium text-[#86868B]">
+                    0–100%
+                  </span>
                 </div>
-                <input
-                  type="text"
-                  required
-                  value={batteryHealth}
-                  onChange={(e) => setBatteryHealth(e.target.value)}
-                  placeholder="100%"
-                  className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] font-semibold text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    maxLength={3}
+                    value={batteryHealth}
+                    onKeyDown={(e) => {
+                      const allowedControl = [
+                        "Backspace",
+                        "Delete",
+                        "ArrowLeft",
+                        "ArrowRight",
+                        "Tab",
+                        "Home",
+                        "End",
+                      ];
+                      if (
+                        allowedControl.includes(e.key) ||
+                        e.ctrlKey ||
+                        e.metaKey
+                      ) {
+                        return;
+                      }
+                      if (!/^[0-9]$/.test(e.key)) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onChange={(e) => {
+                      const digitsOnly = e.target.value.replace(/\D/g, "");
+                      if (!digitsOnly) {
+                        setBatteryHealth("");
+                        return;
+                      }
+                      const normalized = String(
+                        Math.min(100, parseInt(digitsOnly, 10))
+                      );
+                      setBatteryHealth(normalized);
+                    }}
+                    placeholder="100"
+                    className="w-full rounded-2xl bg-[#F5F5F7] pl-4 pr-10 py-3 text-[13px] font-semibold text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
+                  />
+                  <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[#86868B]">
+                    %
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -1397,9 +1466,14 @@ function IphoneUnitModalInner({
               </div>
 
               <div>
-                <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Urutan Tampil (Order)
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[12px] font-semibold text-[#1D1D1F]">
+                    Urutan Tampil (Order)
+                  </label>
+                  <span className="text-[10px] font-medium text-[#86868B]">
+                    1 = atas, 0 = auto
+                  </span>
+                </div>
                 <input
                   type="number"
                   min={0}

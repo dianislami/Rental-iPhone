@@ -163,6 +163,22 @@ export async function PATCH(
       }
     }
 
+    if (typeof updates.battery_health === "string") {
+      const bhMatch = updates.battery_health.match(/^(\d{1,3})%?$/);
+      const bhNum = bhMatch ? Number(bhMatch[1]) : NaN;
+      if (!bhMatch || !Number.isInteger(bhNum) || bhNum < 0 || bhNum > 100) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Battery Health wajib berupa angka antara 0% sampai 100% (tanpa huruf atau tanda minus).",
+          },
+          { status: 400 }
+        );
+      }
+      updates.battery_health = `${bhNum}%`;
+    }
+
     if (Object.hasOwn(body, "branch_id")) {
       if (
         typeof body.branch_id !== "string" ||

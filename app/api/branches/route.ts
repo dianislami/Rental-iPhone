@@ -32,7 +32,7 @@ export async function GET() {
         total: data.length,
         data,
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
     console.error("GET BRANCHES API ERROR:", error);
@@ -109,8 +109,29 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Menyimpan data cabang
+    // Menyimpan data cabang (validasi nama cabang tidak boleh sama persis dengan cabang yang sudah ada)
     const supabase = await createClient();
+
+    const { data: existingBranches, error: checkErr } = await supabase
+      .from("branches")
+      .select("id, nama_cabang");
+
+    if (!checkErr && Array.isArray(existingBranches)) {
+      const normalizedNew = nama_cabang.toLowerCase();
+      const isDuplicate = existingBranches.some(
+        (b) => (b.nama_cabang || "").trim().toLowerCase() === normalizedNew
+      );
+      if (isDuplicate) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Nama cabang sudah terdaftar. Tidak boleh sama persis dengan cabang yang sudah ada.",
+          },
+          { status: 409 }
+        );
+      }
+    }
 
     const { data, error } = await supabase
       .from("branches")

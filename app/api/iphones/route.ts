@@ -176,6 +176,22 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Validasi Battery Health wajib angka 0 - 100%
+    const bhRaw = body.battery_health.trim();
+    const bhMatch = bhRaw.match(/^(\d{1,3})%?$/);
+    const bhNum = bhMatch ? Number(bhMatch[1]) : NaN;
+    if (!bhMatch || !Number.isInteger(bhNum) || bhNum < 0 || bhNum > 100) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Battery Health wajib berupa angka antara 0% sampai 100% (tanpa huruf atau tanda minus).",
+        },
+        { status: 400 }
+      );
+    }
+    body.battery_health = `${bhNum}%`;
+
     // 4. Validasi UUID branch_id
     const uuidRegex =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
