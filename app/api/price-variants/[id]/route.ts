@@ -429,6 +429,63 @@ export async function DELETE(
 
     const supabase = await createClient();
 
+    // Cek apakah varian harga pernah digunakan pada transaksi rental (termasuk selesai/dibatalkan)
+    const { data: relatedRentals, error: rentalCheckError } = await supabase
+      .from("rentals")
+      .select("id")
+      .eq("price_variant_id", id)
+      .limit(1);
+
+    if (rentalCheckError) {
+      console.error("CHECK VARIANT RENTALS ERROR:", rentalCheckError);
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Gagal memeriksa riwayat transaksi varian harga.",
+        },
+        { status: 500 }
+      );
+    }
+
+    // Jika sudah ada riwayat transaksi, arsipkan (soft-delete is_active = false) agar riwayat harga & transaksi tetap utuh
+    if (Array.isArray(relatedRentals) && relatedRentals.length > 0) {
+      const { data: archived, error: archiveError } = await supabase
+        .from("price_variants")
+        .update({ is_active: false })
+        .eq("id", id)
+        .select("id, nama_varian, harga, is_active")
+        .maybeSingle();
+
+      if (archiveError) {
+        console.error("ARCHIVE PRICE VARIANT ERROR:", archiveError);
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Gagal mengarsipkan varian harga.",
+          },
+          { status: 500 }
+        );
+      }
+
+      if (!archived) {
+        return NextResponse.json(
+          { success: false, message: "Varian harga tidak ditemukan." },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          success: true,
+          archived: true,
+          message:
+            "Varian harga memiliki riwayat transaksi sehingga diarsipkan (nonaktif) agar seluruh riwayat transaksi tetap utuh.",
+          data: archived,
+        },
+        { status: 200 }
+      );
+    }
+
     const { data, error } = await supabase
       .from("price_variants")
       .delete()
@@ -440,6 +497,27 @@ export async function DELETE(
       console.error("DELETE PRICE VARIANT ERROR:", error);
 
       if (error.code === "23503") {
+        // Fallback aman: arsipkan jika masih terkena FK constraint
+        const { data: archivedFallback } = await supabase
+          .from("price_variants")
+          .update({ is_active: false })
+          .eq("id", id)
+          .select("id, nama_varian, harga, is_active")
+          .maybeSingle();
+
+        if (archivedFallback) {
+          return NextResponse.json(
+            {
+              success: true,
+              archived: true,
+              message:
+                "Varian harga memiliki riwayat transaksi sehingga diarsipkan (nonaktif) agar riwayat tetap utuh.",
+              data: archivedFallback,
+            },
+            { status: 200 }
+          );
+        }
+
         return NextResponse.json(
           {
             success: false,

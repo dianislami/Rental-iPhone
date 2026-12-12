@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 const FALLBACK_PHONE = "+62 821-6273-4684";
 
@@ -13,6 +13,31 @@ export function normalizeWaNumber(phone: string): string {
 
 export async function GET() {
   try {
+    // 0. Jika SUPABASE_SERVICE_ROLE_KEY tersedia, baca nomor admin utama langsung dari tabel profiles
+    const serviceClient = createServiceRoleClient();
+    if (serviceClient) {
+      const { data: svcProfile, error: svcErr } = await serviceClient
+        .from("profiles")
+        .select("phone")
+        .eq("role", "admin")
+        .not("phone", "is", null)
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+
+      if (!svcErr && svcProfile?.phone && String(svcProfile.phone).trim()) {
+        const phone = String(svcProfile.phone).trim();
+        return NextResponse.json(
+          {
+            success: true,
+            phone,
+            wa_number: normalizeWaNumber(phone),
+          },
+          { status: 200, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
     const supabase = await createClient();
 
     // 1. Coba RPC publik (jika sudah dibuat di Supabase untuk bypass RLS profiles)

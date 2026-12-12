@@ -7,6 +7,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useSearchParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -46,9 +47,11 @@ import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
+  getBranchDisplayName,
   getCatalogGroupKey,
   getColorHex,
   getDisplayOrderRank,
+  isBranchArchived,
 } from "@/lib/public-data";
 import {
   AdminProfile,
@@ -89,7 +92,23 @@ type AdminTabId =
   | "live-chat"
   | "profil";
 
+const VALID_ADMIN_TABS: AdminTabId[] = [
+  "dashboard",
+  "cabang-unit",
+  "katalog",
+  "transaksi",
+  "keuangan",
+  "live-chat",
+  "profil",
+];
+
+function isValidAdminTab(value: string | null): value is AdminTabId {
+  return Boolean(value && VALID_ADMIN_TABS.includes(value as AdminTabId));
+}
+
 function AdminConsoleContent() {
+  const searchParams = useSearchParams();
+
   // Auth States
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
@@ -98,8 +117,54 @@ function AdminConsoleContent() {
   const [loggingIn, setLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  // Navigation & UI States
-  const [activeTab, setActiveTab] = useState<AdminTabId>("dashboard");
+  // Navigation & UI States (persist activeTab across page refresh via URL ?tab= + sessionStorage)
+  const [activeTab, setActiveTabState] = useState<AdminTabId>(() => {
+    const paramTab = searchParams.get("tab");
+    if (isValidAdminTab(paramTab)) return paramTab;
+    return "dashboard";
+  });
+
+  const setActiveTab = useCallback((nextTab: AdminTabId) => {
+    setActiveTabState(nextTab);
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem("sewa-iphone-admin-tab", nextTab);
+      } catch {
+        // Ignore storage error
+      }
+      const url = new URL(window.location.href);
+      if (nextTab === "dashboard") {
+        url.searchParams.delete("tab");
+      } else {
+        url.searchParams.set("tab", nextTab);
+      }
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    const paramTab = searchParams.get("tab");
+    if (isValidAdminTab(paramTab)) {
+      const timer = setTimeout(() => {
+        setActiveTabState((prev) => (prev === paramTab ? prev : paramTab));
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    try {
+      const saved = sessionStorage.getItem("sewa-iphone-admin-tab");
+      if (isValidAdminTab(saved) && saved !== "dashboard") {
+        const timer = setTimeout(() => {
+          setActiveTabState(saved);
+          const url = new URL(window.location.href);
+          url.searchParams.set("tab", saved);
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        }, 0);
+        return () => clearTimeout(timer);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [searchParams]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -125,6 +190,8 @@ function AdminConsoleContent() {
   const [txBranchFilter, setTxBranchFilter] = useState<string>("all");
   const [txStatusFilter, setTxStatusFilter] = useState<string>("all");
   const [txSearch, setTxSearch] = useState<string>("");
+  const [txPage, setTxPage] = useState<number>(1);
+  const [txPageSize, setTxPageSize] = useState<string>("10");
   const [timelineStartOffset, setTimelineStartOffset] = useState<number>(0);
 
   // Modal States
@@ -151,9 +218,9 @@ function AdminConsoleContent() {
   // Unified Action Confirmation Modal State
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string;
-    description: string;
+    description: React.ReactNode;
     confirmText: string;
-    variant: "primary" | "danger" | "logout";
+    variant: "primary" | "warning" | "danger" | "logout";
     onConfirm: () => Promise<void> | void;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -218,7 +285,7 @@ function AdminConsoleContent() {
         expensesRes,
         customersRes,
       ] = await Promise.all([
-        fetch("/api/branches", { cache: "no-store" }).then((r) =>
+        fetch("/api/branches?include_archived=1", { cache: "no-store" }).then((r) =>
           r.ok ? r.json() : null
         ),
         fetch("/api/iphones", { cache: "no-store" }).then((r) =>
@@ -275,7 +342,10 @@ function AdminConsoleContent() {
         selectedHubBranchId === "all" &&
         enrichedBranches.length > 0
       ) {
-        setSelectedHubBranchId(enrichedBranches[0].id);
+        const firstActive =
+          enrichedBranches.find((b) => !isBranchArchived(b)) ||
+          enrichedBranches[0];
+        setSelectedHubBranchId(firstActive.id);
       }
     } catch (err) {
       console.error("Failed to fetch admin console data:", err);
@@ -412,12 +482,80 @@ function AdminConsoleContent() {
     });
   }
 
-  // Delete Handlers (with Confirmation Modals)
-  function handleDeleteBranch(branch: Branch) {
+  // Delete / Archive Handlers (with Confirmation Modals)
+  function handleRestoreBranch(branch: Branch) {
+    const cleanName = getBranchDisplayName(branch);
     setConfirmDialog({
-      title: "Konfirmasi Hapus Cabang",
-      description: `Apakah Anda yakin ingin menghapus cabang "${branch.nama_cabang}" (${branch.kota}) secara permanen dari database?`,
-      confirmText: "Ya, Hapus Cabang",
+      title: "Pulihkan Cabang dari Arsip",
+      description: `Aktifkan kembali cabang "${cleanName}" (${branch.kota})? Seluruh unit iPhone yang sebelumnya dinonaktifkan di cabang ini akan otomatis aktif kembali dan tampil di website publik.`,
+      confirmText: "Ya, Pulihkan Cabang",
+      variant: "primary",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/branches/${branch.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived: false }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal memulihkan cabang."}`);
+            return;
+          }
+          showToast(
+            `✓ Cabang "${cleanName}" & seluruh unit di dalamnya berhasil diaktifkan kembali.`
+          );
+          broadcastCatalogUpdate("branch-restored");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal memulihkan cabang.");
+        }
+      },
+    });
+  }
+
+  function handleDeleteBranchPermanent(branch: Branch) {
+    const cleanName = getBranchDisplayName(branch);
+    const unitCount = iphones.filter((u) => u.branch_id === branch.id).length;
+    const rentalCount = rentals.filter((r) => r.branch_id === branch.id).length;
+    const expenseCount = expenses.filter(
+      (e) => e.branch_id === branch.id
+    ).length;
+
+    setConfirmDialog({
+      title: "Hapus Permanen Cabang & Seluruh Datanya?",
+      description: (
+        <div className="space-y-3">
+          <p>
+            Menghapus cabang{" "}
+            <strong className="text-[#1D1D1F]">
+              &ldquo;{cleanName}&rdquo; ({branch.kota})
+            </strong>{" "}
+            akan menghapus permanen seluruh data yang terhubung dengannya:{" "}
+            <strong className="text-[#1D1D1F]">{unitCount} unit iPhone</strong>{" "}
+            (beserta varian harganya),{" "}
+            <strong className="text-[#1D1D1F]">
+              {rentalCount} transaksi sewa
+            </strong>
+            , dan{" "}
+            <strong className="text-[#1D1D1F]">
+              {expenseCount} catatan pengeluaran
+            </strong>
+            .
+          </p>
+          <div className="flex items-start gap-2.5 rounded-2xl bg-red-500/12 border border-red-500/35 px-3.5 py-2.5 text-[12px] leading-snug text-red-600">
+            <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
+            <p className="font-semibold text-red-600">
+              <span className="font-bold">
+                Tindakan ini tidak dapat dibatalkan!
+              </span>{" "}
+              Jika hanya ingin menyembunyikan cabang tanpa menghapus riwayat,
+              gunakan tombol <span className="underline">Arsipkan</span>.
+            </p>
+          </div>
+        </div>
+      ),
+      confirmText: "Ya, Hapus Semuanya",
       variant: "danger",
       onConfirm: async () => {
         try {
@@ -429,11 +567,122 @@ function AdminConsoleContent() {
             showToast(`⚠️ ${json.message || "Gagal menghapus cabang."}`);
             return;
           }
-          showToast("✓ Cabang berhasil dihapus.");
+          if (selectedHubBranchId === branch.id) {
+            setSelectedHubBranchId("all");
+          }
+          showToast(
+            `✓ Cabang "${cleanName}" beserta seluruh data terkait berhasil dihapus permanen.`
+          );
           broadcastCatalogUpdate("branch-deleted");
           fetchAllAdminData();
         } catch {
           showToast("⚠️ Gagal menghapus cabang.");
+        }
+      },
+    });
+  }
+
+  function handleArchiveBranch(branch: Branch) {
+    const cleanName = getBranchDisplayName(branch);
+    const unitCount = iphones.filter((u) => u.branch_id === branch.id).length;
+    const activeRentalsCount = rentals.filter(
+      (r) =>
+        r.branch_id === branch.id &&
+        (r.status_sewa === "terjadwal" || r.status_sewa === "sedang_disewa")
+    ).length;
+
+    setConfirmDialog({
+      title: "Arsipkan Cabang Ini?",
+      description: (
+        <div className="space-y-3">
+          <p>
+            Anda akan mengarsipkan cabang{" "}
+            <strong className="text-[#1D1D1F]">
+              &ldquo;{cleanName}&rdquo; ({branch.kota})
+            </strong>
+            {unitCount > 0 ? (
+              <>
+                {" "}
+                beserta{" "}
+                <strong className="text-[#1D1D1F]">
+                  {unitCount} unit iPhone
+                </strong>{" "}
+                di dalamnya.
+              </>
+            ) : (
+              "."
+            )}
+          </p>
+
+          {activeRentalsCount > 0 && (
+            <div className="flex items-start gap-2.5 rounded-2xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2.5 text-[12px] leading-snug text-amber-700">
+              <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+              <p className="font-medium">
+                Masih ada{" "}
+                <strong className="font-bold">
+                  {activeRentalsCount} transaksi berjalan / reservasi
+                </strong>{" "}
+                di cabang ini. Seluruhnya tetap berjalan normal dan masih bisa
+                diedit hingga selesai.
+              </p>
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-[#F5F5F7] border border-[#D2D2D7]/60 px-3.5 py-3 space-y-2 text-[12px] leading-snug">
+            <div className="flex items-start gap-2">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" />
+              <span>
+                Cabang &amp; seluruh unitnya{" "}
+                <strong className="text-[#1D1D1F]">
+                  disembunyikan dari website publik
+                </strong>{" "}
+                dan tidak dapat menerima transaksi baru.
+              </span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#0071E3]" />
+              <span>
+                Seluruh{" "}
+                <strong className="text-[#1D1D1F]">
+                  riwayat transaksi &amp; laporan keuangan
+                </strong>{" "}
+                tetap tersimpan aman tanpa ada data yang hilang.
+              </span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+              <span>
+                Cabang masih bisa diedit dan{" "}
+                <strong className="text-[#1D1D1F]">
+                  dipulihkan kapan saja
+                </strong>{" "}
+                (unit di dalamnya akan otomatis aktif kembali).
+              </span>
+            </div>
+          </div>
+        </div>
+      ),
+      confirmText: "Ya, Arsipkan Cabang",
+      variant: "warning",
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/branches/${branch.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ archived: true }),
+          });
+          const json = await res.json();
+          if (!res.ok || !json.success) {
+            showToast(`⚠️ ${json.message || "Gagal mengarsipkan cabang."}`);
+            return;
+          }
+          showToast(
+            `✓ Cabang "${cleanName}" berhasil diarsipkan. Disembunyikan dari publik, riwayat & transaksi berjalan tetap aman.`
+          );
+          broadcastCatalogUpdate("branch-archived");
+          fetchAllAdminData();
+        } catch {
+          showToast("⚠️ Gagal mengarsipkan cabang.");
         }
       },
     });
@@ -673,7 +922,7 @@ function AdminConsoleContent() {
   const selectedHubBranch =
     branches.find((b) => b.id === selectedHubBranchId) || branches[0] || null;
 
-  // Filtered transactions for Transaksi tab
+  // Filtered & paginated transactions for Transaksi tab
   const filteredRentals = useMemo(() => {
     return rentals.filter((r) => {
       if (txBranchFilter !== "all" && r.branch_id !== txBranchFilter) {
@@ -704,6 +953,21 @@ function AdminConsoleContent() {
       return true;
     });
   }, [rentals, txBranchFilter, txStatusFilter, txSearch, globalSearch]);
+
+  const showAllTx = txPageSize === "all";
+  const txNumericPageSize = showAllTx
+    ? Math.max(1, filteredRentals.length)
+    : Math.max(1, Number(txPageSize) || 10);
+  const totalTxPages = showAllTx
+    ? 1
+    : Math.max(1, Math.ceil(filteredRentals.length / txNumericPageSize));
+  const safeTxPage = Math.min(txPage, totalTxPages);
+  const paginatedRentals = showAllTx
+    ? filteredRentals
+    : filteredRentals.slice(
+        (safeTxPage - 1) * txNumericPageSize,
+        safeTxPage * txNumericPageSize
+      );
 
   // 7-Day Visual Timeline Days for Transaksi Tab (Safe for Next.js 16 Cache Components via useSyncExternalStore)
   const clientTodayStr = useClientTodayKey();
@@ -1726,14 +1990,25 @@ function AdminConsoleContent() {
                       >
                         <div>
                           <div className="flex items-center gap-3 mb-3">
-                            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#E8F2FF] text-[#0071E3]">
+                            <span
+                              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${
+                                isBranchArchived(b)
+                                  ? "bg-[#F5F5F7] text-[#86868B]"
+                                  : "bg-[#E8F2FF] text-[#0071E3]"
+                              }`}
+                            >
                               <StoreIcon className="h-4.5 w-4.5" />
                             </span>
-                            <span>
-                              <h3 className="text-[15.5px] font-bold text-[#1D1D1F]">
-                                {b.nama_cabang}
+                            <div className="min-w-0 flex-1">
+                              <h3 className="text-[15.5px] font-bold text-[#1D1D1F] truncate">
+                                {getBranchDisplayName(b)}
                               </h3>
-                            </span>
+                              {isBranchArchived(b) && (
+                                <span className="mt-0.5 inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-amber-700">
+                                  Diarsipkan
+                                </span>
+                              )}
+                            </div>
                           </div>
 
                           <div className="mt-4 grid grid-cols-3 rounded-2xl bg-[#F5F5F7] p-2.5 text-center">
@@ -1773,7 +2048,7 @@ function AdminConsoleContent() {
                           </span>
 
                           <div
-                            className="flex items-center gap-2"
+                            className="flex flex-wrap items-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
@@ -1787,10 +2062,29 @@ function AdminConsoleContent() {
                               <EditIcon className="h-3 w-3" />
                               <span>Edit</span>
                             </button>
+                            {isBranchArchived(b) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleRestoreBranch(b)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:text-white transition-colors cursor-pointer"
+                              >
+                                <RefreshCwIcon className="h-3 w-3" />
+                                <span>Pulihkan</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleArchiveBranch(b)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-amber-50 hover:bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-amber-700 hover:text-white transition-colors cursor-pointer"
+                              >
+                                <span>Arsipkan</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleDeleteBranch(b)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#E8F2FF] hover:bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                              onClick={() => handleDeleteBranchPermanent(b)}
+                              title="Hapus permanen cabang beserta seluruh unit, transaksi, dan pengeluaran terkait"
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-50 hover:bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:text-white transition-colors cursor-pointer"
                             >
                               <TrashIcon className="h-3 w-3" />
                               <span>Hapus</span>
@@ -1807,11 +2101,18 @@ function AdminConsoleContent() {
               {selectedHubBranch && (
                 <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-6 flex flex-row lg:items-center justify-between gap-4 sm:gap-6">
                   <div className="space-y-2.5 sm:space-y-3 flex-1 min-w-0">
-                    <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2.5 sm:px-3 py-0.5 text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
-                      • {selectedHubBranch.kota.toUpperCase()}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center rounded-full bg-[#E8F2FF] px-2.5 sm:px-3 py-0.5 text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
+                        • {selectedHubBranch.kota.toUpperCase()}
+                      </span>
+                      {isBranchArchived(selectedHubBranch) && (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-amber-700">
+                          Cabang Diarsipkan (Riwayat Tersimpan)
+                        </span>
+                      )}
+                    </div>
                     <h2 className="text-[17px] sm:text-2xl font-bold text-[#1D1D1F] leading-snug">
-                      {selectedHubBranch.nama_cabang}
+                      {getBranchDisplayName(selectedHubBranch)}
                     </h2>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5 pt-1">
@@ -1880,18 +2181,29 @@ function AdminConsoleContent() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingUnit(null);
-                      setCloningUnit(null);
-                      setUnitModalOpen(true);
-                    }}
-                    className="mt-2 lg:mt-0 self-start lg:self-center inline-flex items-center gap-1 lg:gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 lg:px-6 py-2 lg:py-3 text-[11px] lg:text-[13px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all"
-                  >
-                    <PlusIcon className="h-3 w-3 lg:h-4 lg:w-4" />
-                    <span>Tambah Unit</span>
-                  </button>
+                  {isBranchArchived(selectedHubBranch) ? (
+                    <button
+                      type="button"
+                      onClick={() => handleRestoreBranch(selectedHubBranch)}
+                      className="mt-2 lg:mt-0 self-start lg:self-center inline-flex items-center gap-1.5 lg:gap-2 rounded-full bg-emerald-600 hover:bg-emerald-700 px-4 lg:px-6 py-2 lg:py-3 text-[11px] lg:text-[13px] font-semibold text-white shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
+                    >
+                      <RefreshCwIcon className="h-3 w-3 lg:h-4 lg:w-4" />
+                      <span>Pulihkan Cabang</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingUnit(null);
+                        setCloningUnit(null);
+                        setUnitModalOpen(true);
+                      }}
+                      className="mt-2 lg:mt-0 self-start lg:self-center inline-flex items-center gap-1 lg:gap-2 rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-4 lg:px-6 py-2 lg:py-3 text-[11px] lg:text-[13px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all cursor-pointer"
+                    >
+                      <PlusIcon className="h-3 w-3 lg:h-4 lg:w-4" />
+                      <span>Tambah Unit</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -2243,7 +2555,10 @@ function AdminConsoleContent() {
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setTxBranchFilter("all")}
+                  onClick={() => {
+                    setTxBranchFilter("all");
+                    setTxPage(1);
+                  }}
                   className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-3 text-[11.5px] sm:text-[13px] font-bold transition-all cursor-pointer border ${
                     txBranchFilter === "all"
                       ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
@@ -2263,6 +2578,7 @@ function AdminConsoleContent() {
                 </button>
                 {branches.map((b) => {
                   const active = txBranchFilter === b.id;
+                  const archived = isBranchArchived(b);
                   const branchTxCount = rentals.filter(
                     (r) => r.branch_id === b.id
                   ).length;
@@ -2270,16 +2586,20 @@ function AdminConsoleContent() {
                     <button
                       key={b.id}
                       type="button"
-                      onClick={() =>
-                        setTxBranchFilter(active ? "all" : b.id)
-                      }
+                      onClick={() => {
+                        setTxBranchFilter(active ? "all" : b.id);
+                        setTxPage(1);
+                      }}
                       className={`inline-flex items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl px-3 py-1.5 sm:px-5 sm:py-3 text-[11.5px] sm:text-[13px] font-bold transition-all cursor-pointer border ${
                         active
                           ? "bg-[#0071E3] text-white border-[#0071E3] shadow-sm shadow-[#0071E3]/25"
                           : "bg-white text-[#1D1D1F] border-[#D2D2D7]/70 hover:border-[#0071E3]/40 hover:bg-[#E8F2FF]/50"
                       }`}
                     >
-                      <span>{b.nama_cabang || b.kota}</span>
+                      <span>
+                        {getBranchDisplayName(b) || b.kota}
+                        {archived ? " (Arsip)" : ""}
+                      </span>
                       <span
                         className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold ${
                           active
@@ -2408,18 +2728,40 @@ function AdminConsoleContent() {
               </div>
 
               {/* Table: Daftar Sewa Berjalan & Riwayat Transaksi */}
-              <div className="apple-card rounded-3xl bg-white overflow-hidden">
-                <div className="p-5 border-b border-[#F5F5F7] flex items-center justify-between">
-                  <h3 className="inline-flex items-center gap-2 text-[15px] font-bold text-[#1D1D1F]">
-                    <ClipboardListIcon className="h-4.5 w-4.5 text-[#0071E3]" />
-                    <span>Daftar Sewa Berjalan &amp; Riwayat Transaksi</span>
-                  </h3>
+              <div className="apple-card rounded-3xl bg-white">
+                <div className="p-5 border-b border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="inline-flex items-center gap-2 text-[15px] font-bold text-[#1D1D1F]">
+                      <ClipboardListIcon className="h-4.5 w-4.5 text-[#0071E3]" />
+                      <span>Daftar Sewa Berjalan &amp; Riwayat Transaksi</span>
+                    </h3>
+                    <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6E6E73]">
+                      {paginatedRentals.length} Ditampilkan dari{" "}
+                      {filteredRentals.length}
+                    </span>
+                  </div>
+
+                  <AdminDropdown
+                    variant="pill"
+                    align="right"
+                    value={txPageSize}
+                    onChange={(val) => {
+                      setTxPageSize(val);
+                      setTxPage(1);
+                    }}
+                    options={[
+                      { value: "10", label: "Tampilkan: 10 Data" },
+                      { value: "20", label: "Tampilkan: 20 Data" },
+                      { value: "50", label: "Tampilkan: 50 Data" },
+                      { value: "all", label: "Tampilkan: Semua" },
+                    ]}
+                  />
                 </div>
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="border-b border-[#F5F5F7] text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
+                      <tr className="border-b border-[#F5F5F7] text-[10.5px] font-bold uppercase tracking-wider text-[#86868B]">
                         <th className="py-3.5 px-5">CUSTOMER</th>
                         <th className="py-3.5 px-4">UNIT PERANGKAT</th>
                         <th className="py-3.5 px-4">DURASI &amp; TAGIHAN</th>
@@ -2431,7 +2773,7 @@ function AdminConsoleContent() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#F5F5F7] text-[12.5px]">
-                      {filteredRentals.length === 0 ? (
+                      {paginatedRentals.length === 0 ? (
                         <tr>
                           <td
                             colSpan={8}
@@ -2441,7 +2783,7 @@ function AdminConsoleContent() {
                           </td>
                         </tr>
                       ) : (
-                        filteredRentals.map((r) => {
+                        paginatedRentals.map((r) => {
                           const rem = getRentalRemainingInfo(r);
                           return (
                             <tr
@@ -2578,6 +2920,49 @@ function AdminConsoleContent() {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Pagination Footer */}
+                {filteredRentals.length > 0 && (
+                  <div className="px-5 py-3.5 border-t border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#6E6E73]">
+                    <span>
+                      Menampilkan{" "}
+                      <strong className="text-[#1D1D1F]">
+                        {paginatedRentals.length}
+                      </strong>{" "}
+                      dari{" "}
+                      <strong className="text-[#1D1D1F]">
+                        {filteredRentals.length}
+                      </strong>{" "}
+                      riwayat transaksi
+                    </span>
+
+                    {!showAllTx && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={safeTxPage <= 1}
+                          onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                          className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 cursor-pointer"
+                        >
+                          ‹
+                        </button>
+                        <span className="rounded-lg bg-[#0071E3] px-3 py-1 text-[11.5px] font-bold text-white">
+                          {safeTxPage} / {totalTxPages}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safeTxPage >= totalTxPages}
+                          onClick={() =>
+                            setTxPage((p) => Math.min(totalTxPages, p + 1))
+                          }
+                          className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 cursor-pointer"
+                        >
+                          ›
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Section Bottom: Kalender Sewa Visual Unit (Reference Image 5) */}
@@ -2602,6 +2987,10 @@ function AdminConsoleContent() {
                     <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] px-2 sm:px-3 py-0.5 sm:py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-[#6E6E73]">
                       <span className="h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-[#86868B]" />
                       Reservasi
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 sm:px-3 py-0.5 sm:py-1 text-[9.5px] sm:text-[10.5px] font-semibold text-emerald-700">
+                      <span className="h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full bg-emerald-600" />
+                      Selesai
                     </span>
                     <div className="shrink-0 inline-flex items-center gap-1">
                       <button
@@ -2630,7 +3019,7 @@ function AdminConsoleContent() {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <div className="min-w-[760px] space-y-2.5">
+                  <div className="min-w-[820px] space-y-2.5">
                     {/* Header Row */}
                     <div className="grid grid-cols-[170px_1fr] gap-3 pb-2 border-b border-[#F5F5F7] text-[11px] font-semibold text-[#86868B] items-center">
                       <div>PERANGKAT</div>
@@ -2648,26 +3037,36 @@ function AdminConsoleContent() {
                       </div>
                     </div>
 
-                    {/* Rows for ALL Units in Branch (Booked Units Sorted First, Continuous Multi-Day Bars) */}
+                    {/* Rows for ALL Units in Branch (Booked Units Sorted First, Hour-Accurate Continuous Bars) */}
                     <div className="max-h-[440px] overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
                     {iphones
                       .filter(
                         (u) =>
-                          txBranchFilter === "all" ||
-                          u.branch_id === txBranchFilter
+                          (u.status !== "nonaktif" ||
+                            rentals.some(
+                              (r) =>
+                                r.iphone_id === u.id &&
+                                (r.status_sewa === "sedang_disewa" ||
+                                  r.status_sewa === "terjadwal" ||
+                                  r.status_sewa === "selesai")
+                            )) &&
+                          (txBranchFilter === "all" ||
+                            u.branch_id === txBranchFilter)
                       )
                       .sort((a, b) => {
                         const aHas = rentals.some(
                           (r) =>
                             r.iphone_id === a.id &&
                             (r.status_sewa === "sedang_disewa" ||
-                              r.status_sewa === "terjadwal")
+                              r.status_sewa === "terjadwal" ||
+                              r.status_sewa === "selesai")
                         );
                         const bHas = rentals.some(
                           (r) =>
                             r.iphone_id === b.id &&
                             (r.status_sewa === "sedang_disewa" ||
-                              r.status_sewa === "terjadwal")
+                              r.status_sewa === "terjadwal" ||
+                              r.status_sewa === "selesai")
                         );
                         return Number(bHas) - Number(aHas);
                       })
@@ -2676,26 +3075,88 @@ function AdminConsoleContent() {
                         const windowEnd =
                           timelineDays[timelineDays.length - 1]?.dateStr || "";
 
-                        const unitRentals = rentals
-                          .filter(
-                            (r) =>
-                              r.iphone_id === u.id &&
-                              (r.status_sewa === "sedang_disewa" ||
-                                r.status_sewa === "terjadwal")
-                          )
-                          .map((r) => ({
-                            rental: r,
-                            start: String(r.tanggal_pengambilan).slice(0, 10),
-                            end: String(r.tanggal_pengembalian).slice(0, 10),
-                          }))
-                          .filter(
-                            (item) =>
-                              windowStart &&
-                              windowEnd &&
-                              item.start <= windowEnd &&
-                              item.end >= windowStart
-                          )
-                          .sort((a, b) => a.start.localeCompare(b.start));
+                        const parseDayDiff = (fromYmd: string, toYmd: string) => {
+                          const [fy, fm, fd] = fromYmd.split("-").map(Number);
+                          const [ty, tm, td] = toYmd.split("-").map(Number);
+                          const fromUtc = Date.UTC(fy, (fm || 1) - 1, fd || 1);
+                          const toUtc = Date.UTC(ty, (tm || 1) - 1, td || 1);
+                          return (toUtc - fromUtc) / 86400000;
+                        };
+
+                        const parseHourFrac = (timeStr?: string | null) => {
+                          if (!timeStr) return 0;
+                          const [hh, mm] = timeStr.split(":").map(Number);
+                          const h = Number.isFinite(hh)
+                            ? Math.min(24, Math.max(0, hh))
+                            : 0;
+                          const m = Number.isFinite(mm)
+                            ? Math.min(59, Math.max(0, mm))
+                            : 0;
+                          return (h + m / 60) / 24;
+                        };
+
+                        const rawBarItems = windowStart && windowEnd
+                          ? rentals
+                              .filter(
+                                (r) =>
+                                  r.iphone_id === u.id &&
+                                  (r.status_sewa === "sedang_disewa" ||
+                                    r.status_sewa === "terjadwal" ||
+                                    r.status_sewa === "selesai")
+                              )
+                              .map((r) => {
+                                const start = String(
+                                  r.tanggal_pengambilan
+                                ).slice(0, 10);
+                                const end = String(
+                                  r.tanggal_pengembalian
+                                ).slice(0, 10);
+                                const startPos =
+                                  parseDayDiff(windowStart, start) +
+                                  parseHourFrac(r.jam_pengambilan);
+                                const rawEndPos =
+                                  parseDayDiff(windowStart, end) +
+                                  parseHourFrac(r.jam_pengembalian);
+                                const endPos =
+                                  rawEndPos > startPos
+                                    ? rawEndPos
+                                    : startPos + 1 / 24;
+                                const visStart = Math.max(0, startPos);
+                                const visEnd = Math.min(7, endPos);
+                                return {
+                                  rental: r,
+                                  start,
+                                  end,
+                                  startPos,
+                                  endPos,
+                                  visStart,
+                                  visEnd,
+                                  continuesLeft: startPos < 0,
+                                  continuesRight: endPos > 7,
+                                };
+                              })
+                              .filter((item) => item.visEnd > item.visStart)
+                              .sort((a, b) => a.visStart - b.visStart)
+                          : [];
+
+                        // Greedy lane assignment: back-to-back non-overlapping rentals stay on lane 0 seamlessly;
+                        // only genuinely overlapping intervals stack into separate lanes.
+                        const laneEndTimes: number[] = [];
+                        const unitRentals = rawBarItems.map((item) => {
+                          let assignedLane = laneEndTimes.findIndex(
+                            (laneEnd) => laneEnd <= item.visStart + 0.0001
+                          );
+                          if (assignedLane === -1) {
+                            assignedLane = laneEndTimes.length;
+                            laneEndTimes.push(item.visEnd);
+                          } else {
+                            laneEndTimes[assignedLane] = item.visEnd;
+                          }
+                          return { ...item, lane: assignedLane };
+                        });
+                        const totalLanes = Math.max(1, laneEndTimes.length);
+                        const trackHeightPx =
+                          totalLanes === 1 ? 48 : totalLanes * 44;
 
                         return (
                           <div
@@ -2711,8 +3172,11 @@ function AdminConsoleContent() {
                               </p>
                             </div>
 
-                            {/* Unified Continuous 7-Day Track with Matching-Radius Rental Bars */}
-                            <div className="relative h-12 rounded-xl bg-[#F5F5F7]/70 border border-[#D2D2D7]/55 overflow-hidden">
+                            {/* Unified Continuous 7-Day Track with Hour-Accurate Non-Overlapping Rental Bars */}
+                            <div
+                              style={{ height: `${trackHeightPx}px` }}
+                              className="relative rounded-xl bg-[#F5F5F7]/70 border border-[#D2D2D7]/55 overflow-hidden"
+                            >
                               {/* Continuous Backdrop Track (No Split Boxes) */}
                               <div className="grid grid-cols-7 h-full divide-x divide-[#D2D2D7]/40">
                                 {timelineDays.map((day) => (
@@ -2725,36 +3189,38 @@ function AdminConsoleContent() {
                                 ))}
                               </div>
 
-                              {/* Continuous Multi-Day Rental Bars */}
-                              {unitRentals.map(({ rental, start, end }, rIdx) => {
-                                const startIdx = Math.max(
-                                  0,
-                                  timelineDays.findIndex(
-                                    (d) => d.dateStr >= start
-                                  )
-                                );
-                                let endIdx = timelineDays.length - 1;
-                                for (
-                                  let i = timelineDays.length - 1;
-                                  i >= 0;
-                                  i--
-                                ) {
-                                  if (timelineDays[i].dateStr <= end) {
-                                    endIdx = i;
-                                    break;
-                                  }
-                                }
-                                if (endIdx < startIdx) return null;
+                              {/* Hour-Accurate Continuous Rental Bars */}
+                              {unitRentals.map((item) => {
+                                const {
+                                  rental,
+                                  start,
+                                  end,
+                                  visStart,
+                                  visEnd,
+                                  continuesLeft,
+                                  continuesRight,
+                                  lane,
+                                } = item;
 
-                                const span = endIdx - startIdx + 1;
-                                const continuesLeft = start < windowStart;
-                                const continuesRight = end > windowEnd;
+                                const visSpan = visEnd - visStart;
+                                const leftPct = (visStart / 7) * 100;
+                                const widthPct = (visSpan / 7) * 100;
                                 const isOngoing =
                                   rental.status_sewa === "sedang_disewa";
-                                const hasAdjacentNext =
-                                  rIdx < unitRentals.length - 1 &&
-                                  timelineDays[endIdx + 1]?.dateStr ===
-                                    unitRentals[rIdx + 1]?.start;
+                                const isCompleted =
+                                  rental.status_sewa === "selesai";
+
+                                // Beri celah halus 3px jika ada sewa lain di lane sama tepat setelahnya
+                                const hasAdjacentNext = unitRentals.some(
+                                  (other) =>
+                                    other.rental.id !== rental.id &&
+                                    other.lane === lane &&
+                                    other.visStart >= visEnd - 0.001 &&
+                                    other.visStart - visEnd < 0.06
+                                );
+
+                                const laneHeightPct = 100 / totalLanes;
+                                const topPct = lane * laneHeightPct;
 
                                 return (
                                   <button
@@ -2766,7 +3232,13 @@ function AdminConsoleContent() {
                                     }}
                                     title={`${
                                       rental.customers?.nama || "Penyewa"
-                                    } • ${formatShortDateId(
+                                    } (${
+                                      isOngoing
+                                        ? "Sedang Disewa"
+                                        : isCompleted
+                                        ? "Selesai"
+                                        : "Reservasi"
+                                    }) • ${formatShortDateId(
                                       start
                                     )} (${rental.jam_pengambilan.slice(
                                       0,
@@ -2778,12 +3250,17 @@ function AdminConsoleContent() {
                                       5
                                     )})`}
                                     style={{
-                                      left: `${(startIdx / 7) * 100}%`,
+                                      left: `${leftPct}%`,
                                       width: hasAdjacentNext
-                                        ? `calc(${(span / 7) * 100}% - 2px)`
-                                        : `${(span / 7) * 100}%`,
+                                        ? `calc(${widthPct}% - 3px)`
+                                        : `${widthPct}%`,
+                                      top: `${topPct}%`,
+                                      height:
+                                        totalLanes > 1
+                                          ? `calc(${laneHeightPct}% - 2px)`
+                                          : "100%",
                                     }}
-                                    className={`absolute inset-y-0 z-10 px-3 py-1 flex items-center justify-between gap-2 text-left cursor-pointer transition-all hover:brightness-105 ${
+                                    className={`absolute z-10 px-2.5 py-1 flex items-center justify-between gap-1.5 text-left cursor-pointer transition-all hover:brightness-105 overflow-hidden ${
                                       continuesLeft
                                         ? "rounded-l-none"
                                         : "rounded-l-xl"
@@ -2794,35 +3271,39 @@ function AdminConsoleContent() {
                                     } ${
                                       isOngoing
                                         ? "bg-[#0071E3] text-white"
+                                        : isCompleted
+                                        ? "bg-emerald-600 text-white"
                                         : "bg-[#E8F2FF] text-[#0071E3] ring-1 ring-inset ring-[#0071E3]/35"
                                     }`}
                                   >
                                     <div className="min-w-0 flex-1">
-                                      <p className="text-[11px] font-bold truncate leading-tight">
+                                      <p className="text-[10.5px] font-bold truncate leading-tight">
                                         {rental.customers?.nama || "Sewa"}
                                       </p>
                                       <p
-                                        className={`text-[9.5px] truncate leading-tight mt-0.5 ${
-                                          isOngoing
+                                        className={`text-[9px] truncate leading-tight mt-0.5 ${
+                                          isOngoing || isCompleted
                                             ? "text-white/85"
                                             : "text-[#0071E3]/80"
                                         }`}
                                       >
                                         {rental.jam_pengambilan.slice(0, 5)} →{" "}
                                         {rental.jam_pengembalian.slice(0, 5)}
-                                        {span >= 2
+                                        {visSpan >= 1.4
                                           ? ` • ${
                                               isOngoing
                                                 ? "Sedang Disewa"
+                                                : isCompleted
+                                                ? "Selesai"
                                                 : "Reservasi"
                                             }`
                                           : ""}
                                       </p>
                                     </div>
-                                    {span >= 2 && (
+                                    {visSpan >= 1.5 && (
                                       <span
-                                        className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase ${
-                                          isOngoing
+                                        className={`shrink-0 rounded-full px-2 py-0.5 text-[8.5px] font-bold uppercase ${
+                                          isOngoing || isCompleted
                                             ? "bg-white/20 text-white"
                                             : "bg-[#0071E3]/15 text-[#0071E3]"
                                         }`}

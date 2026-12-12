@@ -2,6 +2,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import {
+  normalizeIndonesianPhone,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -184,6 +188,17 @@ export async function PATCH(
         );
       }
 
+      const waCheck = validateWhatsAppNumber(body.no_whatsapp);
+      if (!waCheck.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: waCheck.error || "Format nomor WhatsApp tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
       updates.no_whatsapp = body.no_whatsapp.trim();
     }
 
@@ -199,16 +214,13 @@ export async function PATCH(
 
     const supabase = await createClient();
 
-    // Memeriksa apakah nomor WhatsApp baru sudah digunakan
+    // Memeriksa apakah nomor WhatsApp baru sudah digunakan (menyamakan format 08... = +628... = 628...)
     if (updates.no_whatsapp) {
-      const { data: existingCustomer, error: searchError } =
-        await supabase
-          .from("customers")
-          .select("id")
-          .eq("no_whatsapp", updates.no_whatsapp)
-          .neq("id", id)
-          .limit(1)
-          .maybeSingle();
+      const normalizedNew = normalizeIndonesianPhone(updates.no_whatsapp);
+      const { data: otherCustomers, error: searchError } = await supabase
+        .from("customers")
+        .select("id, no_whatsapp")
+        .neq("id", id);
 
       if (searchError) {
         console.error("CHECK WHATSAPP ERROR:", searchError);
@@ -221,6 +233,12 @@ export async function PATCH(
           { status: 500 }
         );
       }
+
+      const existingCustomer = (otherCustomers || []).find(
+        (c) =>
+          normalizeIndonesianPhone(c.no_whatsapp) === normalizedNew &&
+          normalizedNew.length >= 8
+      );
 
       if (existingCustomer) {
         return NextResponse.json(

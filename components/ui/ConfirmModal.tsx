@@ -12,10 +12,10 @@ import {
 export interface ConfirmModalProps {
   open: boolean;
   title: string;
-  description: string;
+  description: React.ReactNode;
   confirmText?: string;
   cancelText?: string;
-  variant?: "primary" | "danger" | "logout";
+  variant?: "primary" | "warning" | "danger" | "logout";
   loading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -35,17 +35,28 @@ export function ConfirmActionModal({
   if (!open) return null;
 
   const isDanger = variant === "danger" || variant === "logout";
+  const isWarning = variant === "warning";
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/45 backdrop-blur-sm p-4 overflow-hidden">
       <div className="relative w-full max-w-md rounded-[28px] bg-white shadow-[0_24px_64px_rgba(0,0,0,0.2)] border border-[#D2D2D7]/70 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Top Fixed Bar with Close X */}
         <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#E8F2FF] text-[#0071E3]">
+          <div
+            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
+              variant === "danger"
+                ? "bg-red-500/12 text-red-600"
+                : isWarning
+                ? "bg-amber-500/15 text-amber-600"
+                : "bg-[#E8F2FF] text-[#0071E3]"
+            }`}
+          >
             {variant === "logout" ? (
               <LogOutIcon className="h-6 w-6" />
             ) : variant === "danger" ? (
               <TrashIcon className="h-6 w-6" />
+            ) : isWarning ? (
+              <AlertTriangleIcon className="h-6 w-6" />
             ) : (
               <CheckCircleIcon className="h-6 w-6" />
             )}
@@ -63,11 +74,11 @@ export function ConfirmActionModal({
         </div>
 
         {/* Body */}
-        <div className="px-6 pb-5 space-y-2">
+        <div className="px-6 pb-5 space-y-2.5">
           <h3 className="text-lg font-bold text-[#1D1D1F]">{title}</h3>
-          <p className="text-[13px] leading-relaxed text-[#6E6E73]">
+          <div className="text-[13px] leading-relaxed text-[#6E6E73]">
             {description}
-          </p>
+          </div>
         </div>
 
         {/* Footer Buttons */}
@@ -87,6 +98,8 @@ export function ConfirmActionModal({
             className={`inline-flex items-center gap-2 rounded-full px-6 py-2.5 text-[12.5px] font-semibold text-white shadow-sm transition-all cursor-pointer disabled:opacity-50 ${
               isDanger
                 ? "bg-red-600 hover:bg-red-700 shadow-red-600/20"
+                : isWarning
+                ? "bg-amber-500 hover:bg-amber-600 shadow-amber-500/25"
                 : "bg-[#0071E3] hover:bg-[#0077ED] shadow-[#0071E3]/25"
             }`}
           >

@@ -124,6 +124,9 @@ function DetailUnitContent() {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState<number>(0);
   const [showMobileDesc, setShowMobileDesc] = useState<boolean>(false);
   const [bookedDateHint, setBookedDateHint] = useState<string | null>(null);
+  const [tappedTooltipDateKey, setTappedTooltipDateKey] = useState<
+    string | null
+  >(null);
   const [resolvedShortMapState, setResolvedShortMapState] = useState<{
     sourceUrl: string;
     embedUrl: string;
@@ -1413,61 +1416,139 @@ function DetailUnitContent() {
           );
           const isDisabled =
             cell.isPast || (cell.status === "reserved" && !hasFreeSiblingOnDate);
+          const colIdx = idx % 7;
+          const isTooltipForcedOpen = tappedTooltipDateKey === cell.dateKey;
+
+          const tooltipConfig = hasFreeSiblingOnDate
+            ? {
+                dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]",
+                title: `Unit ${unit.warna} sudah disewa`,
+                subtitle: "Warna lain tersedia • Klik untuk lihat",
+              }
+            : cell.isBooked && !cell.isPast
+            ? {
+                dotClass: "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.75)]",
+                title: "Sudah Disewa / Direservasi",
+                subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear} • Tidak tersedia`,
+              }
+            : unit.status === "perawatan" && !cell.isPast
+            ? {
+                dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]",
+                title: "Unit Dalam Perawatan",
+                subtitle: "Sementara belum dapat disewa",
+              }
+            : cell.isPast
+            ? {
+                dotClass: "bg-zinc-400",
+                title: "Tanggal Sudah Terlewat",
+                subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear}`,
+              }
+            : {
+                dotClass: "bg-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.7)]",
+                title: isSelected
+                  ? "Tanggal Terpilih"
+                  : "Tersedia untuk Disewa",
+                subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear}`,
+              };
+
+          const tooltipPosClass =
+            colIdx <= 1
+              ? "left-0"
+              : colIdx >= 5
+              ? "right-0"
+              : "left-1/2 -translate-x-1/2";
+          const arrowPosClass =
+            colIdx <= 1
+              ? "left-4"
+              : colIdx >= 5
+              ? "right-4"
+              : "left-1/2 -translate-x-1/2";
 
           return (
-            <button
+            <div
               key={cell.dateKey}
-              type="button"
-              disabled={isDisabled}
-              title={
-                hasFreeSiblingOnDate
-                  ? `Unit ${unit.warna} sedang disewa, tapi warna/unit lain masih tersedia — klik untuk lihat`
-                  : cell.isBooked
-                  ? "Tanggal ini sudah disewa / direservasi"
-                  : unit.status === "perawatan"
-                  ? "Unit sedang dalam perawatan"
-                  : cell.isPast
-                  ? "Tanggal sudah terlewat"
-                  : "Tersedia untuk disewa"
-              }
+              className="relative group"
               onClick={() => {
-                if (!cell.dateKey) return;
-                if (hasFreeSiblingOnDate) {
-                  setBookedDateHint(cell.dateKey);
-                  return;
+                // Izinkan ketuk di HP pada tanggal terbooking agar tooltip tampil halus
+                if (cell.isBooked && !cell.isPast && !hasFreeSiblingOnDate) {
+                  setTappedTooltipDateKey((prev) =>
+                    prev === cell.dateKey ? null : cell.dateKey
+                  );
                 }
-                setBookedDateHint(null);
-                setSelectedDateKey(cell.dateKey);
               }}
-              className={`relative flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
-                isSelected
-                  ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
-                  : cell.isBooked && !cell.isPast
-                  ? `bg-red-50 text-red-600/85 border border-red-200/80 line-through ${
-                      hasFreeSiblingOnDate
-                        ? "cursor-pointer hover:border-[#0071E3]/60"
-                        : "cursor-not-allowed"
-                    }`
-                  : isDisabled
-                  ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
-                  : cell.isToday
-                  ? "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/40 hover:bg-[#0071E3] hover:text-white cursor-pointer"
-                  : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] cursor-pointer"
-              }`}
             >
-              <span>{cell.dayNumber}</span>
-              <span
-                className={`mt-0.5 h-1 w-1 rounded-full ${
-                  isSelected
-                    ? "bg-white"
-                    : cell.isBooked && !cell.isPast
-                    ? "bg-red-500"
-                    : isDisabled
-                    ? "bg-transparent"
-                    : "bg-[#0071E3]"
+              {/* Custom Apple-Style Floating Tooltip */}
+              <div
+                role="tooltip"
+                className={`pointer-events-none absolute bottom-full ${tooltipPosClass} mb-2 z-30 w-max max-w-[215px] rounded-2xl bg-[#11131A]/95 backdrop-blur-md px-3 py-2 text-left border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.32)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isTooltipForcedOpen
+                    ? "opacity-100 translate-y-0 scale-100"
+                    : "opacity-0 translate-y-1.5 scale-95 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:scale-100"
                 }`}
-              />
-            </button>
+              >
+                <div className="flex items-start gap-2">
+                  <span
+                    className={`mt-1 h-2 w-2 shrink-0 rounded-full ${tooltipConfig.dotClass}`}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold leading-snug text-white whitespace-nowrap">
+                      {tooltipConfig.title}
+                    </p>
+                    <p className="text-[10px] font-medium leading-tight text-white/70 mt-0.5 whitespace-nowrap">
+                      {tooltipConfig.subtitle}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`absolute top-full ${arrowPosClass} -mt-[5px] h-2.5 w-2.5 rotate-45 bg-[#11131A]/95 border-r border-b border-white/15`}
+                />
+              </div>
+
+              <button
+                type="button"
+                disabled={isDisabled}
+                aria-label={`${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear} — ${tooltipConfig.title}`}
+                onClick={() => {
+                  if (!cell.dateKey) return;
+                  setTappedTooltipDateKey(null);
+                  if (hasFreeSiblingOnDate) {
+                    setBookedDateHint(cell.dateKey);
+                    return;
+                  }
+                  setBookedDateHint(null);
+                  setSelectedDateKey(cell.dateKey);
+                }}
+                className={`relative w-full flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
+                  isSelected
+                    ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
+                    : cell.isBooked && !cell.isPast
+                    ? `bg-red-50 text-red-600/85 border border-red-200/80 line-through ${
+                        hasFreeSiblingOnDate
+                          ? "cursor-pointer hover:border-[#0071E3]/60"
+                          : "cursor-not-allowed"
+                      }`
+                    : isDisabled
+                    ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
+                    : cell.isToday
+                    ? "bg-[#E8F2FF] text-[#0071E3] border border-[#0071E3]/40 hover:bg-[#0071E3] hover:text-white cursor-pointer"
+                    : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF] hover:text-[#0071E3] cursor-pointer"
+                }`}
+              >
+                <span>{cell.dayNumber}</span>
+                <span
+                  className={`mt-0.5 h-1 w-1 rounded-full ${
+                    isSelected
+                      ? "bg-white"
+                      : cell.isBooked && !cell.isPast
+                      ? "bg-red-500"
+                      : isDisabled
+                      ? "bg-transparent"
+                      : "bg-[#0071E3]"
+                  }`}
+                />
+              </button>
+            </div>
           );
         })}
       </div>

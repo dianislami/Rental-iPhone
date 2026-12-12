@@ -2,6 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import {
+  isBranchArchived,
+  normalizeIndonesianPhone,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 
 // ============================================
 // GET: Mengambil seluruh data transaksi rental
@@ -381,6 +386,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const waValidation = validateWhatsAppNumber(body.no_whatsapp);
+    if (!waValidation.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: waValidation.error || "Format nomor WhatsApp tidak valid.",
+        },
+        { status: 400 }
+      );
+    }
+
     // 6. Validasi tanggal
     const isValidDate = (value: unknown): boolean => {
       if (typeof value !== "string") return false;
@@ -527,12 +543,45 @@ export async function POST(request: NextRequest) {
 
     const supabase = await createClient();
 
+    // 9b2. Tolak pembuatan transaksi baru jika cabang sedang diarsipkan
+    const { data: targetBranch } = await supabase
+      .from("branches")
+      .select("id, nama_cabang")
+      .eq("id", body.branch_id)
+      .maybeSingle();
+
+    if (targetBranch && isBranchArchived(targetBranch)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Cabang ini sedang diarsipkan sehingga tidak dapat menerima transaksi sewa baru. Pulihkan cabang terlebih dahulu jika ingin membuka penyewaan kembali.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // 9c. Samakan pelanggan dengan format nomor 08... = +628... = 628... agar tidak membuat duplikat customer di DB
+    let resolvedNoWhatsapp = body.no_whatsapp.trim();
+    const normalizedInputPhone = normalizeIndonesianPhone(resolvedNoWhatsapp);
+    if (normalizedInputPhone.length >= 8) {
+      const { data: existingCustomers } = await supabase
+        .from("customers")
+        .select("id, no_whatsapp");
+      const matchedCustomer = (existingCustomers || []).find(
+        (c) => normalizeIndonesianPhone(c.no_whatsapp) === normalizedInputPhone
+      );
+      if (matchedCustomer?.no_whatsapp) {
+        resolvedNoWhatsapp = matchedCustomer.no_whatsapp;
+      }
+    }
+
     // 10. Membuat transaksi melalui PostgreSQL RPC
     const { data, error } = await supabase.rpc(
       "create_rental_transaction",
       {
         p_nama_pelanggan: body.nama_pelanggan.trim(),
-        p_no_whatsapp: body.no_whatsapp.trim(),
+        p_no_whatsapp: resolvedNoWhatsapp,
         p_iphone_id: body.iphone_id,
         p_branch_id: body.branch_id,
         p_price_variant_id: body.price_variant_id,

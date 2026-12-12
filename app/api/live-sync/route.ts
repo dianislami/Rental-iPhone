@@ -12,14 +12,14 @@ const uuidRegex =
  * WebSocket wss:// / ERR_SSL_VERSION_OR_CIPHER_MISMATCH di jaringan/ISP tertentu).
  */
 export async function GET(request: NextRequest) {
-  try {
-    const unitIdsParam = request.nextUrl.searchParams.get("unitIds") || "";
-    const requestedUnitIds = unitIdsParam
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => uuidRegex.test(s))
-      .slice(0, 12);
+  const unitIdsParam = request.nextUrl.searchParams.get("unitIds") || "";
+  const requestedUnitIds = unitIdsParam
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => uuidRegex.test(s))
+    .slice(0, 12);
 
+  try {
     const supabase = await createClient();
     const serviceClient = createServiceRoleClient();
     const reader = serviceClient || supabase;

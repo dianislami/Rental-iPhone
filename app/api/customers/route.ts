@@ -2,6 +2,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import {
+  normalizeIndonesianPhone,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 
 // ============================================
 // GET: Mengambil seluruh data pelanggan
@@ -144,16 +148,25 @@ export async function POST(request: NextRequest) {
     const nama = body.nama.trim();
     const noWhatsapp = body.no_whatsapp.trim();
 
+    const waCheck = validateWhatsAppNumber(noWhatsapp);
+    if (!waCheck.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: waCheck.error || "Format nomor WhatsApp tidak valid.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const normalizedTarget = normalizeIndonesianPhone(noWhatsapp);
+
     const supabase = await createClient();
 
-    // 5. Memeriksa apakah pelanggan sudah terdaftar
-    const { data: existingCustomer, error: searchError } =
-      await supabase
-        .from("customers")
-        .select("id, nama, no_whatsapp, created_at")
-        .eq("no_whatsapp", noWhatsapp)
-        .limit(1)
-        .maybeSingle();
+    // 5. Memeriksa apakah pelanggan sudah terdaftar (menyamakan format 08... = +628... = 628...)
+    const { data: allCustomers, error: searchError } = await supabase
+      .from("customers")
+      .select("id, nama, no_whatsapp, created_at");
 
     if (searchError) {
       console.error("SEARCH CUSTOMER ERROR:", searchError);
@@ -166,6 +179,12 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+
+    const existingCustomer = (allCustomers || []).find(
+      (c) =>
+        normalizeIndonesianPhone(c.no_whatsapp) === normalizedTarget &&
+        normalizedTarget.length >= 8
+    );
 
     // 6. Jika nomor sudah terdaftar
     if (existingCustomer) {

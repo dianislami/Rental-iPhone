@@ -29,11 +29,15 @@ import {
 } from "@/components/ui/Icons";
 import {
   formatRupiah,
+  getBranchDisplayName,
   getCatalogGroupKey,
   getColorHex,
   getEffectivePrice,
   getPromoStatus,
+  isBranchArchived,
   isPromoValid,
+  normalizeIndonesianPhone,
+  validateWhatsAppNumber,
 } from "@/lib/public-data";
 import {
   Branch,
@@ -72,7 +76,7 @@ function BranchModalInner({
   onSaved,
 }: BranchModalProps) {
   const [namaCabang, setNamaCabang] = useState(
-    () => initialBranch?.nama_cabang || ""
+    () => getBranchDisplayName(initialBranch)
   );
   const [kota, setKota] = useState(() => initialBranch?.kota || "");
   const [alamat, setAlamat] = useState(() => initialBranch?.alamat || "");
@@ -97,11 +101,9 @@ function BranchModalInner({
     }
 
     if (trimmedWa) {
-      const waDigits = trimmedWa.replace(/\D/g, "");
-      if (waDigits.length < 8 || waDigits.length > 15) {
-        setError(
-          "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890)."
-        );
+      const waCheck = validateWhatsAppNumber(trimmedWa);
+      if (!waCheck.valid) {
+        setError(waCheck.error || "Nomor WhatsApp cabang tidak valid.");
         return;
       }
     }
@@ -125,7 +127,7 @@ function BranchModalInner({
     const isDuplicateBranch = existingBranches.some(
       (b) =>
         b.id !== initialBranch?.id &&
-        (b.nama_cabang || "").trim().toLowerCase() === normalizedName
+        getBranchDisplayName(b).toLowerCase() === normalizedName
     );
     if (isDuplicateBranch) {
       setError(
@@ -275,8 +277,12 @@ function BranchModalInner({
               </label>
               <input
                 type="tel"
+                inputMode="tel"
                 value={noWhatsapp}
-                onChange={(e) => setNoWhatsapp(e.target.value)}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, "");
+                  setNoWhatsapp(cleaned);
+                }}
                 placeholder="Contoh: 08xx-xxxx-xxxx atau +62 xxx-xxxx-xxxx"
                 className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
               />
@@ -508,12 +514,12 @@ function IphoneUnitModalInner({
       "iPhone pilihan dengan desain premium dan performa optimal. Dilengkapi kamera berkualitas tinggi untuk mengabadikan setiap momen, serta siap digunakan untuk berbagai kebutuhan. Informasi kondisi, spesifikasi, dan kelengkapan unit tersedia pada detail perangkat."
   );
 
-  // Price variants state (otomatis mewarisi harga jika sedang menambah stok dari unit sejenis)
+  // Price variants state (hanya tampilkan varian aktif; varian yang diarsipkan tetap aman di DB untuk riwayat transaksi)
   const [unitVariants, setUnitVariants] = useState<DraftVariant[]>(() => {
     const donorId = initialUnit?.id || cloneFromUnit?.id;
     if (donorId) {
       const donorVars = existingVariants
-        .filter((v) => v.iphone_id === donorId)
+        .filter((v) => v.iphone_id === donorId && v.is_active !== false)
         .map((v) => ({
           id: initialUnit ? v.id : undefined,
           nama_varian: v.nama_varian,
@@ -562,7 +568,9 @@ function IphoneUnitModalInner({
 
   const siblingDonorVariants = useMemo(() => {
     for (const sib of siblingUnits) {
-      const vars = existingVariants.filter((v) => v.iphone_id === sib.id);
+      const vars = existingVariants.filter(
+        (v) => v.iphone_id === sib.id && v.is_active !== false
+      );
       if (vars.length > 0) return vars;
     }
     return [];
@@ -1399,10 +1407,16 @@ function IphoneUnitModalInner({
                   onChange={(val) => setBranchId(val)}
                   placeholder="Pilih Cabang..."
                   icon={<StoreIcon className="h-4 w-4" />}
-                  options={branches.map((b) => ({
-                    value: b.id,
-                    label: `${b.nama_cabang} (${b.kota})`,
-                  }))}
+                  options={branches
+                    .filter(
+                      (b) => !isBranchArchived(b) || b.id === initialUnit?.branch_id
+                    )
+                    .map((b) => ({
+                      value: b.id,
+                      label: `${getBranchDisplayName(b)} (${b.kota})${
+                        isBranchArchived(b) ? " [Arsip]" : ""
+                      }`,
+                    }))}
                 />
               </div>
 
@@ -1530,7 +1544,8 @@ function IphoneUnitModalInner({
 
               <div>
                 <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Status Operasional Unit
+                  Status Operasional Unit{" "}
+                  <span className="text-[#0071E3]">*</span>
                 </label>
                 <AdminDropdown
                   variant="field"
@@ -1849,7 +1864,7 @@ function IphoneUnitModalInner({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Nama Varian Durasi
+                    Nama Varian Durasi <span className="text-[#0071E3]">*</span>
                   </label>
                   <input
                     type="text"
@@ -1861,7 +1876,7 @@ function IphoneUnitModalInner({
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-[#6E6E73] mb-1">
-                    Harga Normal (Rp)
+                    Harga Normal (Rp) <span className="text-[#0071E3]">*</span>
                   </label>
                   <input
                     type="number"
@@ -2142,7 +2157,8 @@ function RentalModalInner({
       };
     }
 
-    const defaultBranch = branches[0]?.id || "";
+    const activeBranchesList = branches.filter((b) => !isBranchArchived(b));
+    const defaultBranch = activeBranchesList[0]?.id || branches[0]?.id || "";
     const branchUnits = iphones.filter(
       (u) => u.branch_id === defaultBranch && u.status === "aktif"
     );
@@ -2233,7 +2249,19 @@ function RentalModalInner({
     });
   }, [error]);
 
-  // Filter saran pelanggan berdasarkan nama atau nomor WhatsApp yang sedang diketik
+  // Deteksi otomatis pelanggan terdaftar jika nomor WA cocok meski format berbeda (08... = +628... = 628...)
+  const exactMatchedCustomer = useMemo(() => {
+    if (initialRental || customers.length === 0) return null;
+    const normInput = normalizeIndonesianPhone(noWhatsapp);
+    if (normInput.length < 8) return null;
+    return (
+      customers.find(
+        (c) => normalizeIndonesianPhone(c.no_whatsapp) === normInput
+      ) || null
+    );
+  }, [initialRental, customers, noWhatsapp]);
+
+  // Filter saran pelanggan berdasarkan nama atau nomor WhatsApp (08... = +628... = 628...)
   const customerSuggestions = useMemo(() => {
     if (initialRental || !activeSuggestField || customers.length === 0) {
       return [];
@@ -2243,14 +2271,19 @@ function RentalModalInner({
     if (!rawQuery) return [];
     const qLower = rawQuery.toLowerCase();
     const qDigits = rawQuery.replace(/\D/g, "");
+    const qNorm = normalizeIndonesianPhone(rawQuery);
+    const qStrippedPrefix = qNorm.startsWith("62") ? qNorm.slice(2) : qNorm;
 
     return customers
       .filter((c) => {
         const nameMatch = c.nama.toLowerCase().includes(qLower);
         const waDigits = c.no_whatsapp.replace(/\D/g, "");
+        const waNorm = normalizeIndonesianPhone(c.no_whatsapp);
         const waMatch =
           c.no_whatsapp.toLowerCase().includes(qLower) ||
-          (qDigits.length > 0 && waDigits.includes(qDigits));
+          (qDigits.length > 0 && waDigits.includes(qDigits)) ||
+          (qNorm.length >= 3 && waNorm.includes(qNorm)) ||
+          (qStrippedPrefix.length >= 3 && waNorm.includes(qStrippedPrefix));
         return nameMatch || waMatch;
       })
       .slice(0, 5);
@@ -2386,6 +2419,13 @@ function RentalModalInner({
       setError("Nama lengkap dan nomor WhatsApp pelanggan wajib diisi.");
       return;
     }
+    if (!initialRental) {
+      const waCheck = validateWhatsAppNumber(noWhatsapp);
+      if (!waCheck.valid) {
+        setError(waCheck.error || "Nomor WhatsApp pelanggan tidak valid.");
+        return;
+      }
+    }
 
     setSaving(true);
     setError(null);
@@ -2518,11 +2558,24 @@ function RentalModalInner({
               <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B]">
                 1. IDENTITAS CUSTOMER
               </p>
-              {!initialRental && selectedCustomerId ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0071E3]">
+              {!initialRental && (selectedCustomerId || exactMatchedCustomer) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (exactMatchedCustomer) {
+                      handlePickCustomerSuggestion(exactMatchedCustomer);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                >
                   <UserIcon className="h-3 w-3" />
-                  <span>Pelanggan Terdaftar</span>
-                </span>
+                  <span>
+                    Pelanggan Terdaftar
+                    {exactMatchedCustomer && !selectedCustomerId
+                      ? `: ${exactMatchedCustomer.nama} (Klik untuk isi)`
+                      : ""}
+                  </span>
+                </button>
               ) : (
                 !initialRental &&
                 customers.length > 0 && (
@@ -2601,7 +2654,8 @@ function RentalModalInner({
                   Nomor WhatsApp <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   required
                   autoComplete="off"
                   disabled={Boolean(initialRental)}
@@ -2615,7 +2669,8 @@ function RentalModalInner({
                     }, 150)
                   }
                   onChange={(e) => {
-                    setNoWhatsapp(e.target.value);
+                    const cleaned = e.target.value.replace(/[^0-9+\-\s()]/g, "");
+                    setNoWhatsapp(cleaned);
                     setSelectedCustomerId("");
                     setActiveSuggestField("wa");
                   }}
@@ -2703,10 +2758,17 @@ function RentalModalInner({
                   onChange={handleBranchChange}
                   placeholder="Pilih Cabang..."
                   icon={<StoreIcon className="h-4 w-4" />}
-                  options={branches.map((b) => ({
-                    value: b.id,
-                    label: `${b.nama_cabang} (${b.kota})`,
-                  }))}
+                  options={branches
+                    .filter(
+                      (b) =>
+                        !isBranchArchived(b) || b.id === initialRental?.branch_id
+                    )
+                    .map((b) => ({
+                      value: b.id,
+                      label: `${getBranchDisplayName(b)} (${b.kota})${
+                        isBranchArchived(b) ? " [Arsip]" : ""
+                      }`,
+                    }))}
                 />
               </div>
 
@@ -2765,7 +2827,8 @@ function RentalModalInner({
 
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Jadwal Pengambilan &amp; Pengembalian
+                  Jadwal Pengambilan &amp; Pengembalian{" "}
+                  <span className="text-[#0071E3]">*</span>
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   <div className="space-y-1">
@@ -2903,7 +2966,7 @@ function RentalModalInner({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
-                    Total Bayar (Rp)
+                    Total Bayar (Rp) <span className="text-[#0071E3]">*</span>
                   </label>
                   <input
                     type="number"
@@ -2917,7 +2980,8 @@ function RentalModalInner({
 
                 <div>
                   <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
-                    Uang Masuk / DP (Rp)
+                    Uang Masuk / DP (Rp){" "}
+                    <span className="text-[#0071E3]">*</span>
                   </label>
                   <input
                     ref={dpInputRef}
@@ -2955,7 +3019,8 @@ function RentalModalInner({
           <div className="space-y-3">
             <div>
               <label className="block text-[10.5px] font-bold uppercase tracking-widest text-[#86868B] mb-1.5">
-                {initialRental ? "4. UPDATE STATUS SEWA" : "4. STATUS SEWA AWAL"}
+                {initialRental ? "4. UPDATE STATUS SEWA" : "4. STATUS SEWA AWAL"}{" "}
+                <span className="text-[#0071E3]">*</span>
               </label>
               <div
                 className={`grid gap-2 ${
@@ -3100,9 +3165,10 @@ function ExpenseModalInner({
         nominal: String(initialExpense.nominal),
       };
     }
+    const activeExpBranches = branches.filter((b) => !isBranchArchived(b));
     return {
       tanggal: new Date().toISOString().slice(0, 10),
-      branchId: branches[0]?.id || "",
+      branchId: activeExpBranches[0]?.id || branches[0]?.id || "",
       kategori: "Sparepart & Reparasi",
       deskripsi: "",
       nominal: "",
@@ -3213,7 +3279,7 @@ function ExpenseModalInner({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Tanggal Transaksi
+                  Tanggal Transaksi <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
                   type="date"
@@ -3226,7 +3292,7 @@ function ExpenseModalInner({
 
               <div>
                 <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Cabang
+                  Cabang <span className="text-[#0071E3]">*</span>
                 </label>
                 <AdminDropdown
                   variant="field"
@@ -3234,10 +3300,18 @@ function ExpenseModalInner({
                   onChange={(val) => setBranchId(val)}
                   placeholder="Pilih Cabang..."
                   icon={<StoreIcon className="h-4 w-4" />}
-                  options={branches.map((b) => ({
-                    value: b.id,
-                    label: `${b.nama_cabang} (${b.kota})`,
-                  }))}
+                  options={branches
+                    .filter(
+                      (b) =>
+                        !isBranchArchived(b) ||
+                        b.id === initialExpense?.branch_id
+                    )
+                    .map((b) => ({
+                      value: b.id,
+                      label: `${getBranchDisplayName(b)} (${b.kota})${
+                        isBranchArchived(b) ? " [Arsip]" : ""
+                      }`,
+                    }))}
                 />
               </div>
             </div>
@@ -3246,7 +3320,8 @@ function ExpenseModalInner({
           {/* Kategori Beban Operasional */}
           <div>
             <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-2">
-              Kategori Beban Operasional
+              Kategori Beban Operasional{" "}
+              <span className="text-[#0071E3]">*</span>
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {EXPENSE_CATEGORIES.map((cat) => {
@@ -3281,7 +3356,8 @@ function ExpenseModalInner({
             <div className="space-y-3.5">
               <div>
                 <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                  Deskripsi Pengeluaran
+                  Deskripsi Pengeluaran{" "}
+                  <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
                   type="text"
@@ -3296,7 +3372,8 @@ function ExpenseModalInner({
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[12px] font-semibold text-[#1D1D1F]">
-                    Nominal Pengeluaran (IDR)
+                    Nominal Pengeluaran (IDR){" "}
+                    <span className="text-[#0071E3]">*</span>
                   </label>
                   <span className="text-[10.5px] font-semibold text-red-600">
                     ● Mengurangi Saldo Kas

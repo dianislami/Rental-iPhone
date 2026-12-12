@@ -22,6 +22,7 @@ interface ExcelWorksheet {
 
 function escapeXml(raw: unknown): string {
   return String(raw ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -73,186 +74,385 @@ function formatRentalStatusLabel(
   return "Dibatalkan";
 }
 
-function buildExcelWorkbookXml(sheets: ExcelWorksheet[]): string {
-  const worksheetXml = sheets
-    .map((sheet) => {
-      const colsXml = sheet.columnWidths
-        .map((w) => `      <Column ss:AutoFitWidth="0" ss:Width="${w}"/>`)
-        .join("\n");
+// ============================================================
+// GENUINE OOXML (.xlsx) BUILDER (ZERO-DEPENDENCY PKZIP STORE)
+// Menghasilkan file .xlsx standar resmi Microsoft Excel agar
+// terbuka langsung tanpa peringatan format/ekstensi apa pun.
+// ============================================================
 
-      const rowsXml = sheet.rows
-        .map((row) => {
-          const heightAttr = row.height ? ` ss:Height="${row.height}"` : "";
-          const cellsXml = row.cells
-            .map((cell) => {
-              const styleAttr = cell.styleId
-                ? ` ss:StyleID="${cell.styleId}"`
-                : "";
-              const mergeAttr =
-                cell.mergeAcross && cell.mergeAcross > 0
-                  ? ` ss:MergeAcross="${cell.mergeAcross}"`
-                  : "";
-              const dataType =
-                cell.type ||
-                (typeof cell.value === "number" && Number.isFinite(cell.value)
-                  ? "Number"
-                  : "String");
-              const safeVal =
-                dataType === "Number"
-                  ? Number(cell.value) || 0
-                  : escapeXml(cell.value);
-              return `        <Cell${styleAttr}${mergeAttr}><Data ss:Type="${dataType}">${safeVal}</Data></Cell>`;
-            })
-            .join("\n");
-          return `      <Row${heightAttr}>\n${cellsXml}\n      </Row>`;
-        })
-        .join("\n");
+const STYLE_INDEX_MAP: Record<string, number> = {
+  Default: 0,
+  Title: 1,
+  Subtitle: 2,
+  Header: 3,
+  Cell: 4,
+  CellAlt: 5,
+  CellCenter: 6,
+  CellCenterAlt: 7,
+  Currency: 8,
+  CurrencyAlt: 9,
+  TotalLabel: 10,
+  TotalCurrency: 11,
+  TotalNumber: 12,
+  SectionHeader: 13,
+};
 
-      return `  <Worksheet ss:Name="${escapeXml(sanitizeSheetName(sheet.name))}">
-    <Table>
-${colsXml}
-${rowsXml}
-    </Table>
-  </Worksheet>`;
-    })
-    .join("\n");
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:html="http://www.w3.org/TR/REC-html40">
-  <Styles>
-    <Style ss:ID="Default" ss:Name="Normal">
-      <Alignment ss:Vertical="Center"/>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#1D1D1F"/>
-    </Style>
-    <Style ss:ID="Title">
-      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
-      <Font ss:FontName="Calibri" ss:Size="14" ss:Bold="1" ss:Color="#0071E3"/>
-    </Style>
-    <Style ss:ID="Subtitle">
-      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Italic="1" ss:Color="#6E6E73"/>
-    </Style>
-    <Style ss:ID="Header">
-      <Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#005BB5"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#298CEB"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#298CEB"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#005BB5"/>
-      </Borders>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-      <Interior ss:Color="#0071E3" ss:Pattern="Solid"/>
-    </Style>
-    <Style ss:ID="Cell">
-      <Alignment ss:Vertical="Center" ss:WrapText="1"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-    </Style>
-    <Style ss:ID="CellAlt">
-      <Alignment ss:Vertical="Center" ss:WrapText="1"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-      <Interior ss:Color="#F5F8FF" ss:Pattern="Solid"/>
-    </Style>
-    <Style ss:ID="CellCenter">
-      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-    </Style>
-    <Style ss:ID="CellCenterAlt">
-      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-      <Interior ss:Color="#F5F8FF" ss:Pattern="Solid"/>
-    </Style>
-    <Style ss:ID="Currency">
-      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-      <NumberFormat ss:Format="#,##0"/>
-    </Style>
-    <Style ss:ID="CurrencyAlt">
-      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E5E5EA"/>
-      </Borders>
-      <Interior ss:Color="#F5F8FF" ss:Pattern="Solid"/>
-      <NumberFormat ss:Format="#,##0"/>
-    </Style>
-    <Style ss:ID="TotalLabel">
-      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0071E3"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#0071E3"/>
-      </Borders>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#1D1D1F"/>
-      <Interior ss:Color="#E8F2FF" ss:Pattern="Solid"/>
-    </Style>
-    <Style ss:ID="TotalCurrency">
-      <Alignment ss:Horizontal="Right" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0071E3"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#0071E3"/>
-      </Borders>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0071E3"/>
-      <Interior ss:Color="#E8F2FF" ss:Pattern="Solid"/>
-      <NumberFormat ss:Format="#,##0"/>
-    </Style>
-    <Style ss:ID="TotalNumber">
-      <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
-      <Borders>
-        <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0071E3"/>
-        <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#0071E3"/>
-      </Borders>
-      <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0071E3"/>
-      <Interior ss:Color="#E8F2FF" ss:Pattern="Solid"/>
-    </Style>
-    <Style ss:ID="SectionHeader">
-      <Alignment ss:Horizontal="Left" ss:Vertical="Center"/>
-      <Font ss:FontName="Calibri" ss:Size="11" ss:Bold="1" ss:Color="#0071E3"/>
-      <Interior ss:Color="#E8F2FF" ss:Pattern="Solid"/>
-    </Style>
-  </Styles>
-${worksheetXml}
-</Workbook>`;
+function colIndexToLetter(zeroBasedCol: number): string {
+  let col = zeroBasedCol + 1;
+  let letters = "";
+  while (col > 0) {
+    const rem = (col - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    col = Math.floor((col - 1) / 26);
+  }
+  return letters;
 }
 
-function downloadExcelFile(xml: string, filename: string) {
-  const blob = new Blob(["\uFEFF" + xml], {
-    type: "application/vnd.ms-excel;charset=utf-8;",
+function buildStylesXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="7">
+    <font><sz val="10"/><color rgb="FF1D1D1F"/><name val="Calibri"/></font>
+    <font><b/><sz val="14"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
+    <font><i/><sz val="10"/><color rgb="FF6E6E73"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF1D1D1F"/><name val="Calibri"/></font>
+    <font><b/><sz val="10"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
+  </fonts>
+  <fills count="5">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF0071E3"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF5F8FF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE8F2FF"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="4">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FF298CEB"/></left>
+      <right style="thin"><color rgb="FF298CEB"/></right>
+      <top style="thin"><color rgb="FF005BB5"/></top>
+      <bottom style="thin"><color rgb="FF005BB5"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FFE5E5EA"/></left>
+      <right style="thin"><color rgb="FFE5E5EA"/></right>
+      <top style="thin"><color rgb="FFE5E5EA"/></top>
+      <bottom style="thin"><color rgb="FFE5E5EA"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left/><right/>
+      <top style="thin"><color rgb="FF0071E3"/></top>
+      <bottom style="medium"><color rgb="FF0071E3"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="14">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="3" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="3" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="4" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="3" fontId="5" fillId="4" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="5" fillId="4" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="6" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+  </cellXfs>
+  <cellStyles count="1">
+    <cellStyle name="Normal" xfId="0" builtinId="0"/>
+  </cellStyles>
+</styleSheet>`;
+}
+
+function buildWorksheetXml(sheet: ExcelWorksheet): string {
+  const colsXml =
+    sheet.columnWidths.length > 0
+      ? `<cols>${sheet.columnWidths
+          .map((w, idx) => {
+            const charWidth = Math.max(6, Math.round((w / 6.2) * 100) / 100);
+            return `<col min="${idx + 1}" max="${idx + 1}" width="${charWidth}" customWidth="1"/>`;
+          })
+          .join("")}</cols>`
+      : "";
+
+  const merges: string[] = [];
+  const rowsXml = sheet.rows
+    .map((row, rIdx) => {
+      const rowNum = rIdx + 1;
+      const htAttr = row.height ? ` ht="${row.height}" customHeight="1"` : "";
+      let colCursor = 0;
+      const cellsParts: string[] = [];
+
+      for (const cell of row.cells) {
+        const startCol = colCursor;
+        const ref = `${colIndexToLetter(startCol)}${rowNum}`;
+        const styleIdx =
+          cell.styleId && STYLE_INDEX_MAP[cell.styleId] !== undefined
+            ? STYLE_INDEX_MAP[cell.styleId]
+            : 0;
+        const sAttr = styleIdx > 0 ? ` s="${styleIdx}"` : "";
+
+        const dataType =
+          cell.type ||
+          (typeof cell.value === "number" && Number.isFinite(cell.value)
+            ? "Number"
+            : "String");
+
+        if (dataType === "Number") {
+          const numVal = Number(cell.value);
+          const safeNum = Number.isFinite(numVal) ? numVal : 0;
+          cellsParts.push(`<c r="${ref}"${sAttr}><v>${safeNum}</v></c>`);
+        } else {
+          const safeStr = escapeXml(cell.value);
+          cellsParts.push(
+            `<c r="${ref}" t="inlineStr"${sAttr}><is><t xml:space="preserve">${safeStr}</t></is></c>`
+          );
+        }
+
+        const span =
+          cell.mergeAcross && cell.mergeAcross > 0 ? cell.mergeAcross : 0;
+        if (span > 0) {
+          const endCol = startCol + span;
+          merges.push(
+            `<mergeCell ref="${ref}:${colIndexToLetter(endCol)}${rowNum}"/>`
+          );
+          for (let m = 1; m <= span; m++) {
+            const mergedRef = `${colIndexToLetter(startCol + m)}${rowNum}`;
+            cellsParts.push(`<c r="${mergedRef}"${sAttr}/>`);
+          }
+          colCursor += span + 1;
+        } else {
+          colCursor += 1;
+        }
+      }
+
+      return `<row r="${rowNum}"${htAttr}>${cellsParts.join("")}</row>`;
+    })
+    .join("");
+
+  const mergeXml =
+    merges.length > 0
+      ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
+      : "";
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  ${colsXml}
+  <sheetData>${rowsXml}</sheetData>
+  ${mergeXml}
+</worksheet>`;
+}
+
+// CRC-32 table for standard PKZIP entries
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = CRC32_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipArchive(
+  entries: Array<{ name: string; content: string }>
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const now = new Date();
+  const dosTime =
+    ((now.getHours() & 0x1f) << 11) |
+    ((now.getMinutes() & 0x3f) << 5) |
+    ((now.getSeconds() >> 1) & 0x1f);
+  const dosDate =
+    (((Math.max(1980, now.getFullYear()) - 1980) & 0x7f) << 9) |
+    (((now.getMonth() + 1) & 0x0f) << 5) |
+    (now.getDate() & 0x1f);
+
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name);
+    const dataBytes = encoder.encode(entry.content);
+    const checksum = crc32(dataBytes);
+
+    // Local File Header (30 bytes + filename)
+    const localHeader = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(localHeader.buffer);
+    lv.setUint32(0, 0x04034b50, true); // signature
+    lv.setUint16(4, 20, true); // version needed (2.0)
+    lv.setUint16(6, 0x0800, true); // UTF-8 flag
+    lv.setUint16(8, 0, true); // compression method: 0 (store)
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
+    lv.setUint32(14, checksum, true);
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lv.setUint16(28, 0, true);
+    localHeader.set(nameBytes, 30);
+
+    localParts.push(localHeader, dataBytes);
+
+    // Central Directory Header (46 bytes + filename)
+    const centralHeader = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(centralHeader.buffer);
+    cv.setUint32(0, 0x02014b50, true); // signature
+    cv.setUint16(4, 20, true); // version made by
+    cv.setUint16(6, 20, true); // version needed
+    cv.setUint16(8, 0x0800, true); // UTF-8 flag
+    cv.setUint16(10, 0, true); // compression: store
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
+    cv.setUint32(16, checksum, true);
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint16(30, 0, true);
+    cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true);
+    cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    centralHeader.set(nameBytes, 46);
+
+    centralParts.push(centralHeader);
+    offset += localHeader.length + dataBytes.length;
+  }
+
+  const centralDirSize = centralParts.reduce((s, p) => s + p.length, 0);
+
+  // End of Central Directory Record (22 bytes)
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(4, 0, true);
+  ev.setUint16(6, 0, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralDirSize, true);
+  ev.setUint32(16, offset, true);
+  ev.setUint16(20, 0, true);
+
+  const totalSize = offset + centralDirSize + eocd.length;
+  const result = new Uint8Array(totalSize);
+  let pos = 0;
+  for (const part of localParts) {
+    result.set(part, pos);
+    pos += part.length;
+  }
+  for (const part of centralParts) {
+    result.set(part, pos);
+    pos += part.length;
+  }
+  result.set(eocd, pos);
+  return result;
+}
+
+function buildXlsxBytes(sheets: ExcelWorksheet[]): Uint8Array {
+  const usedNames = new Set<string>();
+  const normalizedSheets = sheets.map((s, idx) => {
+    const base = sanitizeSheetName(s.name);
+    let candidate = base;
+    let suffix = 2;
+    while (usedNames.has(candidate.toLowerCase())) {
+      const tag = ` (${suffix++})`;
+      candidate = `${base.slice(0, 31 - tag.length)}${tag}`;
+    }
+    usedNames.add(candidate.toLowerCase());
+    return { ...s, name: candidate, sheetId: idx + 1 };
+  });
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+${normalizedSheets
+  .map(
+    (s) =>
+      `  <Override PartName="/xl/worksheets/sheet${s.sheetId}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+  )
+  .join("\n")}
+</Types>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+${normalizedSheets
+  .map(
+    (s) =>
+      `    <sheet name="${escapeXml(s.name)}" sheetId="${s.sheetId}" r:id="rId${s.sheetId}"/>`
+  )
+  .join("\n")}
+  </sheets>
+</workbook>`;
+
+  const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${normalizedSheets
+  .map(
+    (s) =>
+      `  <Relationship Id="rId${s.sheetId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${s.sheetId}.xml"/>`
+  )
+  .join("\n")}
+  <Relationship Id="rId${normalizedSheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const zipEntries: Array<{ name: string; content: string }> = [
+    { name: "[Content_Types].xml", content: contentTypesXml },
+    { name: "_rels/.rels", content: rootRelsXml },
+    { name: "xl/workbook.xml", content: workbookXml },
+    { name: "xl/_rels/workbook.xml.rels", content: workbookRelsXml },
+    { name: "xl/styles.xml", content: buildStylesXml() },
+    ...normalizedSheets.map((s) => ({
+      name: `xl/worksheets/sheet${s.sheetId}.xml`,
+      content: buildWorksheetXml(s),
+    })),
+  ];
+
+  return buildZipArchive(zipEntries);
+}
+
+function downloadXlsxFile(bytes: Uint8Array, filename: string) {
+  const safeBuffer = new Uint8Array(bytes).buffer;
+  const blob = new Blob([safeBuffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename.endsWith(".xls") ? filename : `${filename}.xls`;
+  link.download = filename.endsWith(".xlsx")
+    ? filename
+    : `${filename.replace(/\.xls$/i, "")}.xlsx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -302,7 +502,7 @@ export function exportTransactionsToExcel(options: {
       height: 24,
       cells: [
         {
-          value: "LAPORAN DATA TRANSAKSI PENYEWAAN — SEWA IPHONE",
+          value: "LAPORAN DATA TRANSAKSI PENYEWAAN",
           styleId: "Title",
           mergeAcross: headers.length - 1,
         },
@@ -528,7 +728,7 @@ export function exportTransactionsToExcel(options: {
     ],
   });
 
-  const xml = buildExcelWorkbookXml([
+  const xlsxBytes = buildXlsxBytes([
     {
       name: "Data Transaksi",
       columnWidths: [
@@ -547,9 +747,9 @@ export function exportTransactionsToExcel(options: {
   const safeSlug = filterLabel
     .replace(/[^a-zA-Z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  downloadExcelFile(
-    xml,
-    `Laporan-Transaksi-Sewa-iPhone-${safeSlug || "Semua"}-${getTodayFilenameStamp()}.xls`
+  downloadXlsxFile(
+    xlsxBytes,
+    `Laporan-Transaksi-Sewa-iPhone-${safeSlug || "Semua"}-${getTodayFilenameStamp()}.xlsx`
   );
 }
 
@@ -578,7 +778,7 @@ export function exportSurveysToExcel(options: {
       height: 24,
       cells: [
         {
-          value: "LAPORAN DATA SURVEI PENGUNJUNG — SEWA IPHONE",
+          value: "LAPORAN DATA SURVEI PENGUNJUNG",
           styleId: "Title",
           mergeAcross: headers.length - 1,
         },
@@ -726,7 +926,7 @@ export function exportSurveysToExcel(options: {
     summaryRows.push({ height: 10, cells: [{ value: "" }] });
   });
 
-  const xml = buildExcelWorkbookXml([
+  const xlsxBytes = buildXlsxBytes([
     {
       name: "Data Survei",
       columnWidths: [36, 125, 130, 95, 95, 135, 150, 150, 165, 195],
@@ -742,8 +942,138 @@ export function exportSurveysToExcel(options: {
   const safePeriod = periodLabel
     .replace(/[^a-zA-Z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  downloadExcelFile(
-    xml,
-    `Laporan-Survei-Sewa-iPhone-${safePeriod || "Semua"}-${getTodayFilenameStamp()}.xls`
+  downloadXlsxFile(
+    xlsxBytes,
+    `Laporan-Survei-Sewa-iPhone-${safePeriod || "Semua"}-${getTodayFilenameStamp()}.xlsx`
+  );
+}
+
+export interface CashflowExportEntry {
+  dateStr: string;
+  branchName: string;
+  title: string;
+  subtitle: string;
+  type: "income" | "expense";
+  amount: number;
+  runningBalance: number;
+}
+
+export function exportCashflowToExcel(options: {
+  entries: CashflowExportEntry[];
+  filterLabel?: string;
+}) {
+  const { entries, filterLabel = "Semua Cabang" } = options;
+  const exportedAt = formatDateTimeId(new Date().toISOString());
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  entries.forEach((e) => {
+    if (e.type === "income") totalIncome += Number(e.amount) || 0;
+    else totalExpense += Number(e.amount) || 0;
+  });
+
+  const rows: ExcelWorksheet["rows"] = [
+    {
+      height: 28,
+      cells: [
+        {
+          value: `LAPORAN ARUS KAS & KEUANGAN (${filterLabel})`,
+          styleId: "Title",
+          mergeAcross: 8,
+        },
+      ],
+    },
+    {
+      height: 19,
+      cells: [
+        {
+          value: `Diekspor pada: ${exportedAt} • Total Catatan: ${entries.length}`,
+          styleId: "Subtitle",
+          mergeAcross: 8,
+        },
+      ],
+    },
+    { height: 8, cells: [{ value: "" }] },
+    {
+      height: 26,
+      cells: [
+        { value: "No", styleId: "Header" },
+        { value: "Tanggal", styleId: "Header" },
+        { value: "Cabang", styleId: "Header" },
+        { value: "Tipe", styleId: "Header" },
+        { value: "Deskripsi", styleId: "Header" },
+        { value: "Keterangan", styleId: "Header" },
+        { value: "Pemasukan (Rp)", styleId: "Header" },
+        { value: "Pengeluaran (Rp)", styleId: "Header" },
+        { value: "Saldo Akumulasi (Rp)", styleId: "Header" },
+      ],
+    },
+  ];
+
+  entries.forEach((item, idx) => {
+    const isAlt = idx % 2 === 1;
+    const cellStyle = isAlt ? "CellAlt" : "Cell";
+    const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+    const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+    rows.push({
+      height: 22,
+      cells: [
+        { value: idx + 1, type: "Number", styleId: centerStyle },
+        { value: item.dateStr, styleId: centerStyle },
+        { value: item.branchName, styleId: cellStyle },
+        {
+          value: item.type === "income" ? "Pemasukan (Sewa)" : "Pengeluaran",
+          styleId: centerStyle,
+        },
+        { value: item.title, styleId: cellStyle },
+        { value: item.subtitle, styleId: cellStyle },
+        {
+          value: item.type === "income" ? Number(item.amount) || 0 : 0,
+          type: "Number",
+          styleId: currStyle,
+        },
+        {
+          value: item.type === "expense" ? Number(item.amount) || 0 : 0,
+          type: "Number",
+          styleId: currStyle,
+        },
+        {
+          value: Number(item.runningBalance) || 0,
+          type: "Number",
+          styleId: currStyle,
+        },
+      ],
+    });
+  });
+
+  rows.push({
+    height: 25,
+    cells: [
+      { value: "TOTAL ARUS KAS", styleId: "TotalLabel", mergeAcross: 5 },
+      { value: totalIncome, type: "Number", styleId: "TotalCurrency" },
+      { value: totalExpense, type: "Number", styleId: "TotalCurrency" },
+      {
+        value: totalIncome - totalExpense,
+        type: "Number",
+        styleId: "TotalCurrency",
+      },
+    ],
+  });
+
+  const xlsxBytes = buildXlsxBytes([
+    {
+      name: "Buku Kas & Arus Kas",
+      columnWidths: [36, 95, 115, 120, 185, 195, 120, 120, 130],
+      rows,
+    },
+  ]);
+
+  const safeSlug = filterLabel
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  downloadXlsxFile(
+    xlsxBytes,
+    `Laporan-Keuangan-Sewa-iPhone-${safeSlug || "Semua"}-${getTodayFilenameStamp()}.xlsx`
   );
 }

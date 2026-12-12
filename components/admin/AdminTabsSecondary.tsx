@@ -16,7 +16,6 @@ import {
   EditIcon,
   EyeIcon,
   EyeOffIcon,
-  FileSpreadsheetIcon,
   LogOutIcon,
   MailIcon,
   MapPinIcon,
@@ -54,7 +53,15 @@ import {
   toWaNumber,
   useContactPhone,
 } from "@/lib/use-contact-phone";
-import { formatRupiah, groupCatalogUnits } from "@/lib/public-data";
+import { useLockedChatViewport } from "@/lib/use-mobile-chat-viewport";
+import { exportCashflowToExcel } from "@/lib/excel-export";
+import {
+  formatRupiah,
+  getBranchDisplayName,
+  groupCatalogUnits,
+  isBranchArchived,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 import {
   AdminChatConversation,
   AdminChatMessage,
@@ -173,7 +180,9 @@ export function AdminKatalogTab({
             <span className="hidden sm:inline">Semua Cabang</span>
           </button>
 
-          {branches.map((b) => {
+          {branches
+            .filter((b) => !isBranchArchived(b))
+            .map((b) => {
             const active = selectedBranchId === b.id;
             return (
               <button
@@ -188,7 +197,7 @@ export function AdminKatalogTab({
                     : "text-[#6E6E73] hover:text-[#1D1D1F]"
                 }`}
               >
-                {b.kota || b.nama_cabang}
+                {b.kota || getBranchDisplayName(b)}
               </button>
             );
           })}
@@ -647,7 +656,7 @@ export function AdminKeuanganTab({
     "all"
   );
   const [page, setPage] = useState<number>(1);
-  const pageSize = 8;
+  const [pageSizeOption, setPageSizeOption] = useState<string>("10");
 
   // Build unified cashflow entries
   const {
@@ -769,57 +778,46 @@ export function AdminKeuanganTab({
     return entriesWithBalance.filter((e) => e.type === filterType);
   }, [entriesWithBalance, filterType]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / pageSize));
-  const paginatedEntries = filteredEntries.slice(
-    (page - 1) * pageSize,
-    page * pageSize
-  );
+  const numericPageSize =
+    pageSizeOption === "all"
+      ? Math.max(1, filteredEntries.length)
+      : Number(pageSizeOption) || 10;
+  const totalPages =
+    pageSizeOption === "all"
+      ? 1
+      : Math.max(1, Math.ceil(filteredEntries.length / numericPageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginatedEntries =
+    pageSizeOption === "all"
+      ? filteredEntries
+      : filteredEntries.slice(
+          (safePage - 1) * numericPageSize,
+          safePage * numericPageSize
+        );
 
   const netCashflow = totalIncome - totalExpense;
   const expenseRatio =
     totalIncome > 0 ? ((totalExpense / totalIncome) * 100).toFixed(1) : "0.0";
 
-  function handleExportCsv(onlySelectedBranch: boolean) {
-    const rows = [
-      [
-        "Tanggal",
-        "Cabang",
-        "Tipe",
-        "Deskripsi",
-        "Keterangan",
-        "Pemasukan (IDR)",
-        "Pengeluaran (IDR)",
-        "Saldo Akumulasi (IDR)",
-      ],
-    ];
+  function handleExportExcel() {
+    const selectedBranchObj =
+      selectedBranchId === "all"
+        ? null
+        : branches.find((b) => b.id === selectedBranchId) || null;
+    const branchLabel = selectedBranchObj
+      ? getBranchDisplayName(selectedBranchObj)
+      : "Semua Cabang";
+    const typeSuffix =
+      filterType === "income"
+        ? " - Pemasukan"
+        : filterType === "expense"
+        ? " - Pengeluaran"
+        : "";
 
-    const source = onlySelectedBranch ? filteredEntries : entriesWithBalance;
-    source.forEach((item) => {
-      rows.push([
-        item.dateStr,
-        item.branchName,
-        item.type === "income" ? "AUTO (Sewa)" : "MANUAL (Expense)",
-        `"${item.title.replace(/"/g, '""')}"`,
-        `"${item.subtitle.replace(/"/g, '""')}"`,
-        item.type === "income" ? String(item.amount) : "0",
-        item.type === "expense" ? String(item.amount) : "0",
-        String(item.runningBalance),
-      ]);
+    exportCashflowToExcel({
+      entries: filteredEntries,
+      filterLabel: `${branchLabel}${typeSuffix}`,
     });
-
-    const csvContent =
-      "\uFEFF" + rows.map((r) => r.join(",")).join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `Laporan-Keuangan-Sewa-iPhone-${
-      onlySelectedBranch && selectedBranchId !== "all"
-        ? selectedBranchId.slice(0, 6)
-        : "Konsolidasi"
-    }.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
   }
 
   return (
@@ -940,7 +938,9 @@ export function AdminKeuanganTab({
                 { value: "all", label: "Semua Cabang" },
                 ...branches.map((b) => ({
                   value: b.id,
-                  label: b.nama_cabang,
+                  label: `${getBranchDisplayName(b)}${
+                    isBranchArchived(b) ? " (Arsip)" : ""
+                  }`,
                 })),
               ]}
             />
@@ -1020,29 +1020,50 @@ export function AdminKeuanganTab({
           </div>
         </div>
 
-        {/* Excel / CSV Export Buttons */}
+        {/* Page Size Dropdown & Excel Export */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <AdminDropdown
+            variant="pill"
+            align="right"
+            value={pageSizeOption}
+            onChange={(val) => {
+              setPageSizeOption(val);
+              setPage(1);
+            }}
+            options={[
+              { value: "10", label: "Tampilkan: 10 Data" },
+              { value: "20", label: "Tampilkan: 20 Data" },
+              { value: "50", label: "Tampilkan: 50 Data" },
+              { value: "all", label: "Tampilkan: Semua" },
+            ]}
+          />
           <button
             type="button"
-            onClick={() => handleExportCsv(true)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-[#F5F5F7] hover:bg-[#E8F2FF] px-4 py-2.5 text-[12px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-colors"
-          >
-            <FileSpreadsheetIcon className="h-4 w-4 text-[#0071E3]" />
-            <span>Export Excel by Branch</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportCsv(false)}
-            className="inline-flex items-center gap-2 rounded-2xl bg-[#F5F5F7] hover:bg-[#E8F2FF] px-4 py-2.5 text-[12px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-colors"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
           >
             <DownloadIcon className="h-4 w-4 text-[#0071E3]" />
-            <span>Export All Excel</span>
+            <span>Export Excel</span>
           </button>
         </div>
       </div>
 
       {/* Ledger Table */}
-      <div className="apple-card rounded-3xl bg-white overflow-hidden">
+      <div className="apple-card rounded-3xl bg-white">
+        {/* Table Header */}
+        <div className="p-5 border-b border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="inline-flex items-center gap-2 text-[15px] font-bold text-[#1D1D1F]">
+              <WalletIcon className="h-4.5 w-4.5 text-[#0071E3]" />
+              <span>Buku Kas &amp; Riwayat Arus Kas</span>
+            </h3>
+            <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6E6E73]">
+              {paginatedEntries.length} Ditampilkan dari{" "}
+              {filteredEntries.length}
+            </span>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -1145,7 +1166,7 @@ export function AdminKeuanganTab({
         </div>
 
         {/* Pagination Footer */}
-        <div className="px-5 py-4 border-t border-[#F5F5F7] flex items-center justify-between text-[12px] text-[#6E6E73]">
+        <div className="px-5 py-4 border-t border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#6E6E73]">
           <span>
             Menampilkan{" "}
             <strong className="text-[#1D1D1F]">
@@ -1156,27 +1177,29 @@ export function AdminKeuanganTab({
             catatan transaksi
           </span>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40"
-            >
-              ‹
-            </button>
-            <span className="rounded-lg bg-[#0071E3] px-3 py-1 text-[11.5px] font-bold text-white">
-              {page}
-            </span>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40"
-            >
-              ›
-            </button>
-          </div>
+          {pageSizeOption !== "all" && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 cursor-pointer"
+              >
+                ‹
+              </button>
+              <span className="rounded-lg bg-[#0071E3] px-3 py-1 text-[11.5px] font-bold text-white">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-lg bg-[#F5F5F7] px-3 py-1 text-[11.5px] font-semibold text-[#1D1D1F] disabled:opacity-40 cursor-pointer"
+              >
+                ›
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -1625,6 +1648,15 @@ export function AdminLiveChatTab({
     await runToggleConversationStatus(confirmToggleConv);
   }
 
+  const handleAdminChatViewportResize = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, []);
+
+  const adminMobileViewportStyle = useLockedChatViewport(!showStatsPage, 64, {
+    mobileOnlyMaxWidth: 1023,
+    onViewportResize: handleAdminChatViewportResize,
+  });
+
   if (showStatsPage) {
     return (
       <AdminSurveyStatsView
@@ -1728,7 +1760,10 @@ export function AdminLiveChatTab({
   );
 
   return (
-    <div className="h-[calc(100dvh-5.25rem)] sm:h-[calc(100dvh-6.25rem)] lg:h-[calc(100dvh-7.5rem)] lg:min-h-[520px] flex flex-col gap-2.5 lg:gap-4 overflow-hidden">
+    <div
+      style={adminMobileViewportStyle}
+      className="fixed inset-x-0 top-16 bottom-0 z-20 bg-[#F5F5F7] p-2 sm:p-3 overscroll-none lg:static lg:z-auto lg:bg-transparent lg:p-0 lg:h-[calc(100dvh-7.5rem)] lg:min-h-[520px] flex flex-col gap-2 lg:gap-4 overflow-hidden"
+    >
       <NotificationPopup
         message={incomingNotif}
         type="info"
@@ -1940,7 +1975,7 @@ export function AdminLiveChatTab({
               </div>
 
               {/* Scrollable Messages Stream */}
-              <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 space-y-3.5">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3.5 sm:p-5 space-y-3.5">
                 {messages.length === 0 ? (
                   <p className="py-16 text-center text-[12.5px] text-[#86868B]">
                     Belum ada pesan pada percakapan ini.
@@ -2068,7 +2103,7 @@ export function AdminLiveChatTab({
               {/* Reply Input + One-Click Send WhatsApp CTA Button */}
               <form
                 onSubmit={handleSendReply}
-                className="shrink-0 p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2"
+                className="shrink-0 px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2"
               >
                 <button
                   type="button"
@@ -2084,8 +2119,15 @@ export function AdminLiveChatTab({
                   type="text"
                   value={replyText}
                   onChange={(e) => handleAdminReplyChange(e.target.value)}
+                  onFocus={() => {
+                    setTimeout(() => {
+                      messagesEndRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                      });
+                    }, 180);
+                  }}
                   placeholder="Ketik balasan Admin (atau tekan Kirim Tombol WA)..."
-                  className="flex-1 min-w-0 rounded-full bg-white px-4 py-2.5 text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                  className="flex-1 min-w-0 rounded-full bg-white px-4 py-2.5 text-[16px] sm:text-[13px] text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                 />
                 <button
                   type="submit"
@@ -2159,6 +2201,13 @@ export function AdminProfilTab({
     if (!fullName.trim()) {
       setFeedback("⚠️ Nama lengkap admin wajib diisi.");
       return;
+    }
+    if (phone.trim()) {
+      const waCheck = validateWhatsAppNumber(phone);
+      if (!waCheck.valid) {
+        setFeedback(`⚠️ ${waCheck.error || "Format nomor WhatsApp tidak valid."}`);
+        return;
+      }
     }
     setSaving(true);
     setFeedback(null);
@@ -2288,7 +2337,7 @@ export function AdminProfilTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
-                  Nama Lengkap Admin
+                  Nama Lengkap Admin <span className="text-[#0071E3]">*</span>
                 </label>
                 <input
                   type="text"
@@ -2300,12 +2349,16 @@ export function AdminProfilTab({
               </div>
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
-                  Nomor Telepon / WhatsApp
+                  Nomor Telepon / WhatsApp{" "}
+                  <span className="font-normal text-[#86868B]">(Opsional)</span>
                 </label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) =>
+                    setPhone(e.target.value.replace(/[^0-9+\-\s()]/g, ""))
+                  }
                   placeholder="+62 811-6890-8888"
                   className="w-full rounded-xl bg-[#F5F5F7] px-3.5 py-2.5 text-[13px]"
                 />
@@ -2339,7 +2392,8 @@ export function AdminProfilTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
-                  Kata Sandi Baru (Min. 6 Karakter)
+                  Kata Sandi Baru (Min. 6 Karakter){" "}
+                  <span className="text-[#0071E3]">*</span>
                 </label>
                 <div className="relative">
                   <input
@@ -2370,7 +2424,8 @@ export function AdminProfilTab({
 
               <div>
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1">
-                  Konfirmasi Kata Sandi Baru
+                  Konfirmasi Kata Sandi Baru{" "}
+                  <span className="text-[#0071E3]">*</span>
                 </label>
                 <div className="relative">
                   <input

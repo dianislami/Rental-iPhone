@@ -2,6 +2,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import {
+  BRANCH_ARCHIVE_PREFIX,
+  getBranchDisplayName,
+  isBranchArchived,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -181,13 +187,12 @@ export async function PATCH(
           : null;
 
       if (trimmedWa) {
-        const waDigits = trimmedWa.replace(/\D/g, "");
-        if (waDigits.length < 8 || waDigits.length > 15) {
+        const waCheck = validateWhatsAppNumber(trimmedWa);
+        if (!waCheck.valid) {
           return NextResponse.json(
             {
               success: false,
-              message:
-                "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890).",
+              message: waCheck.error || "Nomor WhatsApp cabang tidak valid.",
             },
             { status: 400 }
           );
@@ -237,7 +242,12 @@ export async function PATCH(
       updates.google_maps_url = trimmedMaps;
     }
 
-    if (Object.keys(updates).length === 0) {
+    const wantsArchive =
+      Object.hasOwn(body, "archived") && typeof body.archived === "boolean"
+        ? (body.archived as boolean)
+        : undefined;
+
+    if (Object.keys(updates).length === 0 && wantsArchive === undefined) {
       return NextResponse.json(
         {
           success: false,
@@ -249,6 +259,64 @@ export async function PATCH(
 
     const supabase = await createClient();
 
+    // Tangani permintaan Arsip / Pulihkan Cabang
+    if (wantsArchive !== undefined) {
+      const { data: currentBranch, error: currentErr } = await supabase
+        .from("branches")
+        .select("id, nama_cabang")
+        .eq("id", id)
+        .maybeSingle();
+
+      if (currentErr || !currentBranch) {
+        return NextResponse.json(
+          { success: false, message: "Cabang tidak ditemukan." },
+          { status: 404 }
+        );
+      }
+
+      if (wantsArchive) {
+        // Cabang boleh diarsipkan meskipun masih ada transaksi berjalan:
+        // cabang langsung disembunyikan dari publik & tidak bisa menerima transaksi baru,
+        // sementara transaksi yang sudah berjalan tetap dapat diedit hingga selesai.
+        const cleanName = getBranchDisplayName(
+          updates.nama_cabang ? { nama_cabang: updates.nama_cabang } : currentBranch
+        );
+        updates.nama_cabang = `${BRANCH_ARCHIVE_PREFIX}${cleanName}`;
+
+        // Nonaktifkan seluruh unit di cabang ini agar tidak muncul di katalog publik
+        await supabase
+          .from("iphones")
+          .update({ status: "nonaktif" })
+          .eq("branch_id", id);
+      } else {
+        // Pulihkan cabang dari arsip & aktifkan kembali seluruh produk/unit di dalamnya
+        const cleanName = getBranchDisplayName(
+          updates.nama_cabang ? { nama_cabang: updates.nama_cabang } : currentBranch
+        );
+        updates.nama_cabang = cleanName;
+
+        await supabase
+          .from("iphones")
+          .update({ status: "aktif" })
+          .eq("branch_id", id)
+          .eq("status", "nonaktif");
+      }
+    } else if (updates.nama_cabang) {
+      // Pertahankan status arsip jika sedang mengedit nama cabang yang diarsipkan
+      const { data: currentBranch } = await supabase
+        .from("branches")
+        .select("nama_cabang")
+        .eq("id", id)
+        .maybeSingle();
+
+      const cleanName = getBranchDisplayName({
+        nama_cabang: updates.nama_cabang,
+      });
+      updates.nama_cabang = isBranchArchived(currentBranch)
+        ? `${BRANCH_ARCHIVE_PREFIX}${cleanName}`
+        : cleanName;
+    }
+
     // Validasi nama cabang tidak boleh sama persis dengan cabang lain yang sudah ada
     if (updates.nama_cabang) {
       const { data: existingBranches, error: checkErr } = await supabase
@@ -256,11 +324,13 @@ export async function PATCH(
         .select("id, nama_cabang");
 
       if (!checkErr && Array.isArray(existingBranches)) {
-        const normalizedTarget = updates.nama_cabang.toLowerCase();
+        const normalizedTarget = getBranchDisplayName({
+          nama_cabang: updates.nama_cabang,
+        }).toLowerCase();
         const isDuplicate = existingBranches.some(
           (b) =>
             b.id !== id &&
-            (b.nama_cabang || "").trim().toLowerCase() === normalizedTarget
+            getBranchDisplayName(b).toLowerCase() === normalizedTarget
         );
         if (isDuplicate) {
           return NextResponse.json(
@@ -325,7 +395,7 @@ export async function PATCH(
   }
 }
 
-// DELETE: Menghapus data cabang
+// DELETE: Menghapus cabang beserta seluruh data terkait (unit, varian harga, transaksi, pengeluaran)
 export async function DELETE(
   _request: NextRequest,
   { params }: RouteContext
@@ -346,6 +416,134 @@ export async function DELETE(
 
     const supabase = await createClient();
 
+    // 1. Pastikan cabang ada
+    const { data: targetBranch, error: fetchBranchErr } = await supabase
+      .from("branches")
+      .select("id, nama_cabang, kota")
+      .eq("id", id)
+      .maybeSingle();
+
+    if (fetchBranchErr) {
+      console.error("FETCH BRANCH BEFORE DELETE ERROR:", fetchBranchErr);
+      return NextResponse.json(
+        { success: false, message: "Gagal memeriksa data cabang." },
+        { status: 500 }
+      );
+    }
+
+    if (!targetBranch) {
+      return NextResponse.json(
+        { success: false, message: "Cabang tidak ditemukan." },
+        { status: 404 }
+      );
+    }
+
+    // 2. Ambil seluruh ID unit iPhone pada cabang ini
+    const { data: branchUnits, error: unitsErr } = await supabase
+      .from("iphones")
+      .select("id")
+      .eq("branch_id", id);
+
+    if (unitsErr) {
+      console.error("FETCH BRANCH UNITS BEFORE DELETE ERROR:", unitsErr);
+      return NextResponse.json(
+        { success: false, message: "Gagal mengambil daftar unit pada cabang." },
+        { status: 500 }
+      );
+    }
+
+    const unitIds = (branchUnits || []).map((u) => u.id);
+
+    // 3. Hapus seluruh transaksi rental milik cabang ini (termasuk yang mereferensi unit di cabang ini)
+    const { error: delRentalsByBranchErr } = await supabase
+      .from("rentals")
+      .delete()
+      .eq("branch_id", id);
+
+    if (delRentalsByBranchErr) {
+      console.error("DELETE BRANCH RENTALS ERROR:", delRentalsByBranchErr);
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Gagal menghapus riwayat transaksi pada cabang ini.",
+        },
+        { status: 500 }
+      );
+    }
+
+    if (unitIds.length > 0) {
+      const { error: delRentalsByUnitErr } = await supabase
+        .from("rentals")
+        .delete()
+        .in("iphone_id", unitIds);
+
+      if (delRentalsByUnitErr) {
+        console.error(
+          "DELETE BRANCH UNIT RENTALS ERROR:",
+          delRentalsByUnitErr
+        );
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Gagal menghapus transaksi terkait unit pada cabang ini.",
+          },
+          { status: 500 }
+        );
+      }
+
+      // 4. Hapus seluruh varian harga milik unit-unit di cabang ini
+      const { error: delVariantsErr } = await supabase
+        .from("price_variants")
+        .delete()
+        .in("iphone_id", unitIds);
+
+      if (delVariantsErr) {
+        console.error("DELETE BRANCH VARIANTS ERROR:", delVariantsErr);
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Gagal menghapus varian harga unit pada cabang ini.",
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    // 5. Hapus seluruh unit iPhone milik cabang ini
+    const { error: delUnitsErr } = await supabase
+      .from("iphones")
+      .delete()
+      .eq("branch_id", id);
+
+    if (delUnitsErr) {
+      console.error("DELETE BRANCH UNITS ERROR:", delUnitsErr);
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Gagal menghapus unit iPhone pada cabang ini.",
+        },
+        { status: 500 }
+      );
+    }
+
+    // 6. Hapus seluruh catatan pengeluaran milik cabang ini
+    const { error: delExpensesErr } = await supabase
+      .from("expenses")
+      .delete()
+      .eq("branch_id", id);
+
+    if (delExpensesErr) {
+      console.error("DELETE BRANCH EXPENSES ERROR:", delExpensesErr);
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Gagal menghapus catatan pengeluaran pada cabang ini.",
+        },
+        { status: 500 }
+      );
+    }
+
+    // 7. Hapus cabang itu sendiri
     const { data, error } = await supabase
       .from("branches")
       .delete()
@@ -359,27 +557,19 @@ export async function DELETE(
       return NextResponse.json(
         {
           success: false,
-          message: "Gagal menghapus cabang. Periksa apakah cabang masih digunakan oleh data lain.",
+          message:
+            "Gagal menghapus cabang. Periksa apakah masih ada relasi database lain yang mengunci cabang ini.",
         },
         { status: 500 }
-      );
-    }
-
-    if (!data) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: "Cabang tidak ditemukan.",
-        },
-        { status: 404 }
       );
     }
 
     return NextResponse.json(
       {
         success: true,
-        message: "Cabang berhasil dihapus.",
-        data,
+        message:
+          "Cabang beserta seluruh unit, varian harga, transaksi, dan pengeluaran terkait berhasil dihapus permanen.",
+        data: data || targetBranch,
       },
       { status: 200 }
     );

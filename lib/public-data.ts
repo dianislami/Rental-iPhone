@@ -192,18 +192,72 @@ export function getEffectivePrice(
   return isPromoValid(variant, todayKey) && hargaPromo ? hargaPromo : harga;
 }
 
+export const BRANCH_ARCHIVE_PREFIX = "[ARSIP] ";
+
+export function isBranchArchived(
+  branch: Pick<Branch, "nama_cabang"> | null | undefined
+): boolean {
+  if (!branch?.nama_cabang) return false;
+  return branch.nama_cabang.trim().toUpperCase().startsWith("[ARSIP]");
+}
+
+export function getBranchDisplayName(
+  branch: Pick<Branch, "nama_cabang"> | null | undefined
+): string {
+  if (!branch?.nama_cabang) return "";
+  return branch.nama_cabang.replace(/^\[ARSIP\]\s*/i, "").trim();
+}
+
+export function normalizeIndonesianPhone(
+  phone: string | null | undefined
+): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("62")) return digits;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
+}
+
+export function validateWhatsAppNumber(
+  phone: string
+): { valid: boolean; error?: string } {
+  const trimmed = phone.trim();
+  if (!trimmed) {
+    return { valid: false, error: "Nomor WhatsApp wajib diisi." };
+  }
+  if (/[a-zA-Z]/.test(trimmed)) {
+    return {
+      valid: false,
+      error: "Nomor WhatsApp tidak boleh mengandung huruf.",
+    };
+  }
+  if (/[^0-9+\-\s()]/.test(trimmed)) {
+    return {
+      valid: false,
+      error:
+        "Nomor WhatsApp hanya boleh berisi angka dan simbol +, -, spasi, atau tanda kurung.",
+    };
+  }
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 8 || digits.length > 15) {
+    return {
+      valid: false,
+      error:
+        "Nomor WhatsApp harus terdiri dari 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890).",
+    };
+  }
+  return { valid: true };
+}
+
 export function buildWhatsAppUrl(
   phone: string | null | undefined,
   message?: string
 ): string | null {
   if (!phone) return null;
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length < 8) return null;
-  const normalized = digits.startsWith("0")
-    ? `62${digits.slice(1)}`
-    : digits.startsWith("62")
-    ? digits
-    : `62${digits}`;
+  const normalized = normalizeIndonesianPhone(phone);
+  if (normalized.length < 8) return null;
   const base = `https://wa.me/${normalized}`;
   return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }

@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/Icons";
 import { getColorHex } from "@/lib/public-data";
 import { useContactPhone } from "@/lib/use-contact-phone";
+import { useLockedChatViewport } from "@/lib/use-mobile-chat-viewport";
 import {
   AUTO_REPLY_SUGGESTIONS,
   getAutoReply,
@@ -737,18 +738,27 @@ function LiveChatContent() {
   const isChatView =
     !initializing && !nonAnonConflict && !isBlocked && surveyCompleted;
 
+  const handleChatViewportResize = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "auto" });
+  }, []);
+
+  const chatViewportStyle = useLockedChatViewport(isChatView, 56, {
+    onViewportResize: handleChatViewportResize,
+  });
+
   return (
     <div
+      style={isChatView ? chatViewportStyle : undefined}
       className={
         isChatView
-          ? "h-[calc(100dvh-3.5rem)] overflow-hidden bg-[#F5F5F7] py-3 sm:py-4 flex flex-col"
+          ? "fixed inset-x-0 top-14 bottom-0 z-30 overflow-hidden overscroll-none bg-[#F5F5F7] sm:py-4 flex flex-col"
           : "min-h-screen bg-[#F5F5F7] py-6 sm:py-10"
       }
     >
       <div
         className={
           isChatView
-            ? "mx-auto max-w-5xl w-full flex-1 min-h-0 px-3 sm:px-6 flex flex-col"
+            ? "mx-auto max-w-5xl w-full flex-1 min-h-0 px-0 sm:px-6 flex flex-col"
             : "mx-auto max-w-6xl px-4 sm:px-6 lg:px-8"
         }
       >
@@ -1119,9 +1129,9 @@ function LiveChatContent() {
           /* ==========================================
              PHASE 2: SINGLE UNIFIED REAL-TIME LIVE CHAT WINDOW (ZERO PAGE SCROLL)
              ========================================== */
-          <div className="apple-card flex flex-col flex-1 min-h-0 rounded-[28px] bg-white overflow-hidden border border-[#D2D2D7]/70 shadow-sm">
+          <div className="apple-card flex flex-col flex-1 min-h-0 rounded-none sm:rounded-[28px] bg-white overflow-hidden border-0 sm:border sm:border-[#D2D2D7]/70 sm:shadow-sm">
             {/* Chat Window Top Bar (with Back Button inside!) */}
-            <div className="shrink-0 apple-glass px-4 sm:px-5 py-3.5 border-b border-[#D2D2D7]/60 flex items-center justify-between gap-3">
+            <div className="shrink-0 apple-glass px-3.5 sm:px-5 py-2.5 sm:py-3.5 border-b border-[#D2D2D7]/60 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 sm:gap-3">
                 <button
                   type="button"
@@ -1183,7 +1193,7 @@ function LiveChatContent() {
             </div>
 
             {/* Chat Messages Scroll Container */}
-            <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-3.5 bg-[#FFFFFF]">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-3.5 sm:p-5 space-y-3.5 bg-[#FFFFFF]">
               {/* Welcome Automated Concierge Bubble */}
               <div className="flex items-start gap-2.5">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F5F5F7] p-1 border border-[#D2D2D7]/50">
@@ -1401,7 +1411,7 @@ function LiveChatContent() {
 
             {/* Bottom Message Input Bar */}
             {conversation?.status === "closed" ? (
-              <div className="shrink-0 p-4 bg-[#F5F5F7] text-center text-[12.5px] text-[#6E6E73] border-t border-[#D2D2D7]/60">
+              <div className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#F5F5F7] text-center text-[12.5px] text-[#6E6E73] border-t border-[#D2D2D7]/60">
                 Percakapan ini telah ditutup oleh Admin.
               </div>
             ) : (
@@ -1411,15 +1421,22 @@ function LiveChatContent() {
                   emitVisitorTyping(false);
                   sendMessageToServer(inputMessage);
                 }}
-                className="shrink-0 p-3 sm:p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
+                className="shrink-0 px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:p-3.5 bg-[#F5F5F7] border-t border-[#D2D2D7]/60 flex items-center gap-2.5"
               >
                 <input
                   type="text"
                   value={inputMessage}
                   onChange={(e) => handleVisitorInputChange(e.target.value)}
+                  onFocus={() => {
+                    setTimeout(() => {
+                      messagesEndRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                      });
+                    }, 180);
+                  }}
                   placeholder="Ketik pesan ke Admin Sewa iPhone..."
                   maxLength={5000}
-                  className="flex-1 rounded-full bg-white px-4.5 py-2.5 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-[#D2D2D7]/80 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
+                  className="flex-1 min-w-0 rounded-full bg-white px-4 py-2.5 text-[16px] sm:text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-[#D2D2D7]/80 focus:border-[#0071E3] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/15 transition-all"
                 />
                 <button
                   type="submit"

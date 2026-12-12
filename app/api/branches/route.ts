@@ -2,9 +2,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import {
+  getBranchDisplayName,
+  isBranchArchived,
+  validateWhatsAppNumber,
+} from "@/lib/public-data";
 
-// GET: Mengambil seluruh data cabang
-export async function GET() {
+// GET: Mengambil seluruh data cabang (default hanya cabang aktif untuk publik; ?include_archived=1 untuk admin)
+export async function GET(request: NextRequest) {
+  const includeArchived =
+    request.nextUrl.searchParams.get("include_archived") === "1";
+
   try {
     const supabase = await createClient();
 
@@ -25,12 +33,16 @@ export async function GET() {
       );
     }
 
+    const filtered = includeArchived
+      ? data || []
+      : (data || []).filter((b) => !isBranchArchived(b));
+
     return NextResponse.json(
       {
         success: true,
         message: "Data cabang berhasil diambil.",
-        total: data.length,
-        data,
+        total: filtered.length,
+        data: filtered,
       },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
@@ -118,13 +130,12 @@ export async function POST(request: NextRequest) {
         : null;
 
     if (no_whatsapp) {
-      const waDigits = no_whatsapp.replace(/\D/g, "");
-      if (waDigits.length < 8 || waDigits.length > 15) {
+      const waCheck = validateWhatsAppNumber(no_whatsapp);
+      if (!waCheck.valid) {
         return NextResponse.json(
           {
             success: false,
-            message:
-              "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890).",
+            message: waCheck.error || "Nomor WhatsApp cabang tidak valid.",
           },
           { status: 400 }
         );
@@ -187,9 +198,9 @@ export async function POST(request: NextRequest) {
       .select("id, nama_cabang");
 
     if (!checkErr && Array.isArray(existingBranches)) {
-      const normalizedNew = nama_cabang.toLowerCase();
+      const normalizedNew = getBranchDisplayName({ nama_cabang }).toLowerCase();
       const isDuplicate = existingBranches.some(
-        (b) => (b.nama_cabang || "").trim().toLowerCase() === normalizedNew
+        (b) => getBranchDisplayName(b).toLowerCase() === normalizedNew
       );
       if (isDuplicate) {
         return NextResponse.json(
