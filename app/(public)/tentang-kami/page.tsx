@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Footer } from "@/components/public/Footer";
 import {
   ClipboardListIcon,
+  GoogleMapsIcon,
   ShieldCheckIcon,
   SmartphoneIcon,
   SparklesIcon,
@@ -15,7 +16,9 @@ import {
   Branch,
   IphoneUnit,
   enrichBranchWithUnits,
+  getBranchGoogleMapsUrl,
 } from "@/lib/public-data";
+import { useCatalogRealtime } from "@/lib/use-catalog-realtime";
 
 
 const FAQ_ITEMS = [
@@ -62,46 +65,53 @@ export default function TentangKamiPage() {
     );
   }
 
-  useEffect(() => {
-    let isMounted = true;
+  const loadDatabaseData = useCallback(async (isInitial = false) => {
+    try {
+      const [branchesRes, iphonesRes] = await Promise.all([
+        fetch("/api/branches", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/iphones", { cache: "no-store" }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+      ]);
 
-    async function loadDatabaseData() {
-      try {
-        const [branchesRes, iphonesRes] = await Promise.all([
-          fetch("/api/branches").then((r) => (r.ok ? r.json() : null)),
-          fetch("/api/iphones").then((r) => (r.ok ? r.json() : null)),
-        ]);
+      const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
+        ? branchesRes.data
+        : [];
+      const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
+        ? iphonesRes.data
+        : [];
 
-        if (!isMounted) return;
+      const activeIphones = rawIphones.filter(
+        (u) => u.status !== "nonaktif"
+      );
+      setTotalUnits(activeIphones.length);
 
-        const rawBranches: Branch[] = Array.isArray(branchesRes?.data)
-          ? branchesRes.data
-          : [];
-        const rawIphones: IphoneUnit[] = Array.isArray(iphonesRes?.data)
-          ? iphonesRes.data
-          : [];
-
-        const activeIphones = rawIphones.filter(
-          (u) => u.status !== "nonaktif"
-        );
-        setTotalUnits(activeIphones.length);
-
-        const enriched = rawBranches.map((b) =>
-          enrichBranchWithUnits(b, activeIphones)
-        );
-        setBranches(enriched);
-      } catch (err) {
-        console.error("Failed to fetch branches from database:", err);
-      } finally {
-        if (isMounted) setLoadingBranches(false);
-      }
+      const enriched = rawBranches.map((b) =>
+        enrichBranchWithUnits(b, activeIphones)
+      );
+      setBranches(enriched);
+    } catch (err) {
+      console.error("Failed to fetch branches from database:", err);
+    } finally {
+      if (isInitial) setLoadingBranches(false);
     }
-
-    loadDatabaseData();
-    return () => {
-      isMounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadDatabaseData(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadDatabaseData]);
+
+  useCatalogRealtime(
+    useCallback(() => {
+      void loadDatabaseData(false);
+    }, [loadDatabaseData]),
+    { channelName: "public-tentang-kami" }
+  );
 
   const branchCitiesLabel =
     branches.length > 0
@@ -344,7 +354,7 @@ export default function TentangKamiPage() {
                     </p>
                   </div>
 
-                  <div className="mt-3 pt-3.5 border-t border-[#F5F5F7] space-y-3">
+                  <div className="mt-3 pt-3.5 border-t border-[#F5F5F7] space-y-2.5">
                     <div className="flex items-center justify-between text-[11px] text-[#6E6E73]">
                       <span>09:00 - 22:00 WIB</span>
                       <span className="font-semibold text-[#1D1D1F]">
@@ -352,12 +362,23 @@ export default function TentangKamiPage() {
                       </span>
                     </div>
 
-                    <Link
-                      href={`/katalog?branch_id=${encodeURIComponent(b.id)}`}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#F5F5F7] hover:bg-[#0071E3] py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-white transition-colors"
-                    >
-                      Lihat Katalog
-                    </Link>
+                    <div className="grid grid-cols-2 gap-2">
+                      <a
+                        href={getBranchGoogleMapsUrl(b)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2FF] hover:bg-[#0071E3] py-2 px-2.5 text-[11.5px] font-semibold text-[#0071E3] hover:text-white transition-colors"
+                      >
+                        <GoogleMapsIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Google Maps ↗</span>
+                      </a>
+                      <Link
+                        href={`/katalog?branch_id=${encodeURIComponent(b.id)}`}
+                        className="flex items-center justify-center gap-1.5 rounded-xl bg-[#F5F5F7] hover:bg-[#0071E3] py-2 px-2.5 text-[11.5px] font-semibold text-[#1D1D1F] hover:text-white transition-colors"
+                      >
+                        Lihat Katalog
+                      </Link>
+                    </div>
                   </div>
                 </div>
               ))}

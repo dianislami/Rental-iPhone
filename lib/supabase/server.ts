@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createSupabaseJsClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
 export async function createClient() {
@@ -25,4 +26,21 @@ export async function createClient() {
       },
     }
   );
+}
+
+/**
+ * Opsional: Server-only client dengan SUPABASE_SERVICE_ROLE_KEY (jika dikonfigurasi)
+ * khusus untuk membaca kolom non-PII (jadwal tanggal sewa & jumlah transaksi per unit).
+ */
+export function createServiceRoleClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) return null;
+
+  return createSupabaseJsClient(url, serviceKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
 }

@@ -14,6 +14,7 @@ import {
   CoffeeIcon,
   EditIcon,
   EyeIcon,
+  GoogleMapsIcon,
   MapPinIcon,
   PackageIcon,
   PlusIcon,
@@ -22,6 +23,7 @@ import {
   StoreIcon,
   TrashIcon,
   UserIcon,
+  WhatsAppIcon,
   WifiIcon,
   WrenchIcon,
 } from "@/components/ui/Icons";
@@ -74,6 +76,12 @@ function BranchModalInner({
   );
   const [kota, setKota] = useState(() => initialBranch?.kota || "");
   const [alamat, setAlamat] = useState(() => initialBranch?.alamat || "");
+  const [noWhatsapp, setNoWhatsapp] = useState(
+    () => initialBranch?.no_whatsapp || ""
+  );
+  const [googleMapsUrl, setGoogleMapsUrl] = useState(
+    () => initialBranch?.google_maps_url || ""
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,9 +89,35 @@ function BranchModalInner({
     e.preventDefault();
     const trimmedName = namaCabang.trim();
     const trimmedKota = kota.trim();
+    const trimmedWa = noWhatsapp.trim();
+    const trimmedMaps = googleMapsUrl.trim();
     if (!trimmedName || !trimmedKota) {
       setError("Nama cabang dan kota wajib diisi.");
       return;
+    }
+
+    if (trimmedWa) {
+      const waDigits = trimmedWa.replace(/\D/g, "");
+      if (waDigits.length < 8 || waDigits.length > 15) {
+        setError(
+          "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890)."
+        );
+        return;
+      }
+    }
+
+    if (trimmedMaps) {
+      try {
+        const parsed = new URL(trimmedMaps);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new Error("Invalid protocol");
+        }
+      } catch {
+        setError(
+          "Tautan Google Maps tidak valid. Pastikan diawali dengan https:// atau http://."
+        );
+        return;
+      }
     }
 
     // Validasi nama cabang tidak boleh sama persis dengan cabang yang sudah terdaftar
@@ -113,9 +147,11 @@ function BranchModalInner({
         method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          nama_cabang: namaCabang.trim(),
-          kota: kota.trim(),
+          nama_cabang: trimmedName,
+          kota: trimmedKota,
           alamat: alamat.trim() || null,
+          no_whatsapp: trimmedWa || null,
+          google_maps_url: trimmedMaps || null,
         }),
       });
 
@@ -214,7 +250,8 @@ function BranchModalInner({
 
           <div>
             <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-              Alamat Lengkap Outlet
+              Alamat Lengkap Outlet{" "}
+              <span className="font-normal text-[#86868B]">(Opsional)</span>
             </label>
             <textarea
               rows={3}
@@ -223,6 +260,50 @@ function BranchModalInner({
               placeholder="Nama jalan, nomor bangunan, gampong/kelurahan, dan patokan landmark terdekat..."
               className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
             />
+          </div>
+
+          <div className="pt-1 border-t border-[#F5F5F7] space-y-4">
+            <p className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-widest text-[#0071E3]">
+              <WhatsAppIcon className="h-3.5 w-3.5" />
+              <span>2. KONTAK WHATSAPP &amp; GOOGLE MAPS CABANG</span>
+            </p>
+
+            <div>
+              <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                Nomor WhatsApp Cabang{" "}
+                <span className="font-normal text-[#86868B]">(Opsional)</span>
+              </label>
+              <input
+                type="tel"
+                value={noWhatsapp}
+                onChange={(e) => setNoWhatsapp(e.target.value)}
+                placeholder="Contoh: 08xx-xxxx-xxxx atau +62 xxx-xxxx-xxxx"
+                className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
+              />
+              <p className="mt-1.5 text-[11px] text-[#86868B]">
+                Data internal nomor WhatsApp cabang khusus untuk dashboard Admin (website publik tetap memakai nomor Admin utama).
+              </p>
+            </div>
+
+            <div>
+              <label className="flex items-center gap-1.5 text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                <GoogleMapsIcon className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Tautan Google Maps{" "}
+                  <span className="font-normal text-[#86868B]">(Opsional)</span>
+                </span>
+              </label>
+              <input
+                type="url"
+                value={googleMapsUrl}
+                onChange={(e) => setGoogleMapsUrl(e.target.value)}
+                placeholder="https://maps.app.goo.gl/... atau https://www.google.com/maps/..."
+                className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13px] text-[#1D1D1F] placeholder:text-[#86868B] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
+              />
+              <p className="mt-1.5 text-[11px] text-[#86868B]">
+                Jika dikosongkan, tombol Maps akan mencari otomatis berdasarkan nama &amp; alamat cabang.
+              </p>
+            </div>
           </div>
         </div>
 

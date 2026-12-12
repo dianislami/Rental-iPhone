@@ -3,10 +3,11 @@ export interface Branch {
   nama_cabang: string;
   alamat: string | null;
   kota: string;
+  no_whatsapp?: string | null;
+  google_maps_url?: string | null;
   created_at?: string;
   // Computed from real database relations
   unit_count?: number;
-  google_maps_url?: string;
 }
 
 export interface PriceVariant {
@@ -191,6 +192,99 @@ export function getEffectivePrice(
   return isPromoValid(variant, todayKey) && hargaPromo ? hargaPromo : harga;
 }
 
+export function buildWhatsAppUrl(
+  phone: string | null | undefined,
+  message?: string
+): string | null {
+  if (!phone) return null;
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length < 8) return null;
+  const normalized = digits.startsWith("0")
+    ? `62${digits.slice(1)}`
+    : digits.startsWith("62")
+    ? digits
+    : `62${digits}`;
+  const base = `https://wa.me/${normalized}`;
+  return message ? `${base}?text=${encodeURIComponent(message)}` : base;
+}
+
+export function getBranchGoogleMapsUrl(
+  branch: Pick<Branch, "nama_cabang" | "alamat" | "kota" | "google_maps_url">
+): string {
+  const saved = (branch.google_maps_url || "").trim();
+  if (saved) return saved;
+  const query = [branch.nama_cabang, branch.alamat, branch.kota]
+    .filter(Boolean)
+    .join(", ");
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    query
+  )}`;
+}
+
+export function extractGoogleMapsEmbedFromUrl(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  // Sudah berupa URL embed resmi Google Maps
+  if (/google\.[^/]+\/maps\/embed/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // 1. Koordinat pin presisi (!3dLAT!4dLNG)
+  const pinMatch = trimmed.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
+  if (pinMatch) {
+    return `https://maps.google.com/maps?q=${pinMatch[1]},${pinMatch[2]}&z=16&output=embed`;
+  }
+
+  // 2. Koordinat viewport (@LAT,LNG)
+  const atMatch = trimmed.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+  if (atMatch) {
+    return `https://maps.google.com/maps?q=${atMatch[1]},${atMatch[2]}&z=16&output=embed`;
+  }
+
+  // 3. Query parameter ?q=... atau ?query=...
+  try {
+    const parsed = new URL(trimmed);
+    const qParam =
+      parsed.searchParams.get("q") || parsed.searchParams.get("query");
+    if (qParam && qParam.trim()) {
+      return `https://maps.google.com/maps?q=${encodeURIComponent(
+        qParam.trim()
+      )}&z=16&output=embed`;
+    }
+
+    // 4. Nama tempat di path /maps/place/<PlaceName>
+    const placeMatch = parsed.pathname.match(/\/maps\/place\/([^/]+)/i);
+    if (placeMatch && placeMatch[1]) {
+      const placeName = decodeURIComponent(placeMatch[1].replace(/\+/g, " "));
+      return `https://maps.google.com/maps?q=${encodeURIComponent(
+        placeName
+      )}&z=16&output=embed`;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export function isShortGoogleMapsUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const host = new URL(rawUrl.trim()).hostname.toLowerCase();
+    return host === "maps.app.goo.gl" || host === "goo.gl";
+  } catch {
+    return false;
+  }
+}
+
+export function getFallbackGoogleMapsEmbedUrl(fallbackQuery: string): string {
+  const clean = fallbackQuery.trim() || "Aceh, Indonesia";
+  return `https://maps.google.com/maps?q=${encodeURIComponent(
+    clean
+  )}&z=15&output=embed`;
+}
+
 export function enrichBranchWithUnits(
   raw: Branch,
   allIphones: IphoneUnit[]
@@ -202,16 +296,11 @@ export function enrichBranchWithUnits(
         u.branches.nama_cabang.toLowerCase() === raw.nama_cabang.toLowerCase())
   ).length;
 
-  const query = [raw.nama_cabang, raw.alamat, raw.kota]
-    .filter(Boolean)
-    .join(", ");
-
   return {
     ...raw,
+    no_whatsapp: raw.no_whatsapp ? raw.no_whatsapp.trim() : null,
+    google_maps_url: raw.google_maps_url ? raw.google_maps_url.trim() : null,
     unit_count: count,
-    google_maps_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-      query
-    )}`,
   };
 }
 

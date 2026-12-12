@@ -27,6 +27,7 @@ import {
   EditIcon,
   FileSpreadsheetIcon,
   FilterIcon,
+  GoogleMapsIcon,
   KeyIcon,
   MapPinIcon,
   PlusIcon,
@@ -41,6 +42,7 @@ import {
 } from "@/components/ui/Icons";
 import { useClientTodayKey } from "@/lib/use-client-clock";
 import {
+  buildWhatsAppUrl,
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
@@ -1812,32 +1814,66 @@ function AdminConsoleContent() {
                       {selectedHubBranch.nama_cabang}
                     </h2>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-4 pt-0.5 sm:pt-1">
-                      <div>
-                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-5 pt-1">
+                      <div className="flex flex-col items-start gap-1">
+                        <p className="flex items-center gap-1.5 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
                           <MapPinIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3] shrink-0" />
                           <span>ALAMAT LENGKAP</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug mt-0.5">
+                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug">
                           {selectedHubBranch.alamat ||
                             `Hub Resmi Sewa iPhone ${selectedHubBranch.kota}`}
                         </p>
+                        {selectedHubBranch.google_maps_url ? (
+                          <a
+                            href={selectedHubBranch.google_maps_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#0071E3] hover:text-white transition-colors"
+                          >
+                            <GoogleMapsIcon className="h-3 w-3 shrink-0" />
+                            <span>Buka Google Maps ↗</span>
+                          </a>
+                        ) : (
+                          <p className="text-[10.5px] text-[#86868B]">
+                            Google Maps: Pencarian otomatis
+                          </p>
+                        )}
                       </div>
-                      <div>
-                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                      <div className="flex flex-col items-start gap-1">
+                        <p className="flex items-center gap-1.5 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
                           <WhatsAppIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
-                          <span>WHATSAPP ADMIN</span>
+                          <span>WHATSAPP CABANG</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] mt-0.5">
-                          {admin.phone || "+62 821-6273-4684"}
-                        </p>
+                        {selectedHubBranch.no_whatsapp ? (
+                          <a
+                            href={
+                              buildWhatsAppUrl(selectedHubBranch.no_whatsapp) ||
+                              "#"
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block font-semibold text-[#0071E3] hover:underline text-[12px] sm:text-[13.5px] leading-snug"
+                          >
+                            {selectedHubBranch.no_whatsapp}
+                          </a>
+                        ) : (
+                          <div className="space-y-0.5">
+                            <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug">
+                              Belum diatur
+                            </p>
+                            <p className="text-[10.5px] text-[#86868B]">
+                              Catatan internal admin cabang
+                            </p>
+                          </div>
+                        )}
                       </div>
-                      <div>
-                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
+                      <div className="flex flex-col items-start gap-1">
+                        <p className="flex items-center gap-1.5 text-[10px] sm:text-[11.5px] font-bold uppercase text-[#86868B]">
                           <ClockIcon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#0071E3] shrink-0" />
                           <span>JAM OPERASIONAL</span>
                         </p>
-                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] mt-0.5">
+                        <p className="font-medium text-[#1D1D1F] text-[12px] sm:text-[13.5px] leading-snug">
                           Setiap Hari (09:00 - 22:00 WIB)
                         </p>
                       </div>

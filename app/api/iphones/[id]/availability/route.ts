@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -28,6 +28,40 @@ export async function GET(
         { success: false, message: "ID unit iPhone tidak valid." },
         { status: 400 }
       );
+    }
+
+    // 0. Jika SUPABASE_SERVICE_ROLE_KEY tersedia di server, baca hanya 4 kolom tanggal (tanpa data pribadi)
+    const serviceClient = createServiceRoleClient();
+    if (serviceClient) {
+      const { data: svcData, error: svcError } = await serviceClient
+        .from("rentals")
+        .select("id, tanggal_pengambilan, tanggal_pengembalian, status_sewa")
+        .eq("iphone_id", id)
+        .in("status_sewa", ["terjadwal", "sedang_disewa"])
+        .order("tanggal_pengambilan", { ascending: true });
+
+      if (!svcError && Array.isArray(svcData)) {
+        const slots: BookedSlot[] = svcData.map((row) => ({
+          id: String(row.id),
+          tanggal_pengambilan: String(row.tanggal_pengambilan || "").slice(
+            0,
+            10
+          ),
+          tanggal_pengembalian: String(row.tanggal_pengembalian || "").slice(
+            0,
+            10
+          ),
+          status_sewa:
+            row.status_sewa === "sedang_disewa"
+              ? "sedang_disewa"
+              : "terjadwal",
+        }));
+
+        return NextResponse.json(
+          { success: true, data: slots },
+          { status: 200, headers: { "Cache-Control": "no-store" } }
+        );
+      }
     }
 
     const supabase = await createClient();

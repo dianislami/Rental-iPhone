@@ -10,7 +10,7 @@ export async function GET() {
 
     const { data, error } = await supabase
       .from("branches")
-      .select("id, nama_cabang, alamat, kota, created_at")
+      .select("id, nama_cabang, alamat, kota, no_whatsapp, google_maps_url, created_at")
       .order("nama_cabang", { ascending: true });
 
     if (error) {
@@ -95,8 +95,78 @@ export async function POST(request: NextRequest) {
 
     const alamat =
       typeof body.alamat === "string"
-        ? body.alamat.trim()
+        ? body.alamat.trim() || null
         : null;
+
+    if (
+      body.no_whatsapp !== undefined &&
+      body.no_whatsapp !== null &&
+      typeof body.no_whatsapp !== "string"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Format nomor WhatsApp tidak valid.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const no_whatsapp =
+      typeof body.no_whatsapp === "string"
+        ? body.no_whatsapp.trim() || null
+        : null;
+
+    if (no_whatsapp) {
+      const waDigits = no_whatsapp.replace(/\D/g, "");
+      if (waDigits.length < 8 || waDigits.length > 15) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890).",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (
+      body.google_maps_url !== undefined &&
+      body.google_maps_url !== null &&
+      typeof body.google_maps_url !== "string"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Format tautan Google Maps tidak valid.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const google_maps_url =
+      typeof body.google_maps_url === "string"
+        ? body.google_maps_url.trim() || null
+        : null;
+
+    if (google_maps_url) {
+      try {
+        const parsed = new URL(google_maps_url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new Error("Invalid protocol");
+        }
+      } catch {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Tautan Google Maps tidak valid. Pastikan diawali dengan https:// atau http://.",
+          },
+          { status: 400 }
+        );
+      }
+    }
 
     // Validasi input wajib
     if (!nama_cabang || !kota) {
@@ -139,8 +209,10 @@ export async function POST(request: NextRequest) {
         nama_cabang,
         kota,
         alamat: alamat || null,
+        no_whatsapp,
+        google_maps_url,
       })
-      .select("id, nama_cabang, alamat, kota, created_at")
+      .select("id, nama_cabang, alamat, kota, no_whatsapp, google_maps_url, created_at")
       .single();
 
     if (error) {

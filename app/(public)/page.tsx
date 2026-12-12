@@ -22,6 +22,7 @@ import {
   enrichBranchWithUnits,
   enrichIphoneUnit,
   formatRupiah,
+  getBranchGoogleMapsUrl,
   groupCatalogUnits,
   sortCatalogGroupsByMostBooked,
 } from "@/lib/public-data";
@@ -937,7 +938,7 @@ export default function HomePage() {
                       Lihat Unit ({branch.unit_count ?? 0}) →
                     </Link>
                     <a
-                      href={branch.google_maps_url || "https://maps.google.com"}
+                      href={getBranchGoogleMapsUrl(branch)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] px-2.5 py-1 text-[11px] font-semibold text-[#0071E3] hover:bg-[#0071E3] hover:text-white transition-colors"

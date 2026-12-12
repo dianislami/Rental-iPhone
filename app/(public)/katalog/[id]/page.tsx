@@ -22,11 +22,15 @@ import {
   PriceVariant,
   enrichBranchWithUnits,
   enrichIphoneUnit,
+  extractGoogleMapsEmbedFromUrl,
   findSiblingUnits,
   formatRupiah,
+  getBranchGoogleMapsUrl,
   getColorHex,
   getEffectivePrice,
+  getFallbackGoogleMapsEmbedUrl,
   isPromoValid,
+  isShortGoogleMapsUrl,
 } from "@/lib/public-data";
 
 const MONTH_NAMES_ID = [
@@ -120,6 +124,10 @@ function DetailUnitContent() {
   const [selectedVariantIdx, setSelectedVariantIdx] = useState<number>(0);
   const [showMobileDesc, setShowMobileDesc] = useState<boolean>(false);
   const [bookedDateHint, setBookedDateHint] = useState<string | null>(null);
+  const [resolvedShortMapState, setResolvedShortMapState] = useState<{
+    sourceUrl: string;
+    embedUrl: string;
+  } | null>(null);
 
   // Touch swipe state untuk slider foto produk yang sinkron dengan warna/unit
   const [slideDragX, setSlideDragX] = useState<number>(0);
@@ -301,17 +309,78 @@ function DetailUnitContent() {
     return () => clearTimeout(timer);
   }, [loadDetail]);
 
-  // Supabase Realtime: sinkronkan detail unit, harga/diskon, status, dan jadwal ketersediaan seluruh unit sejenis tanpa refresh
+  const groupUnitIds = useMemo(
+    () =>
+      groupUnits.length > 0
+        ? groupUnits.map((u) => u.id)
+        : unitId
+        ? [unitId]
+        : [],
+    [groupUnits, unitId]
+  );
+
+  // Supabase Realtime + HTTP Live-Sync fallback: sinkronkan detail unit, harga/diskon, status, dan jadwal ketersediaan seluruh unit sejenis tanpa refresh
   useCatalogRealtime(
     () => {
       void loadDetail(true);
     },
     {
       channelName: `public-unit-detail-${unitId || "default"}`,
+      unitIds: groupUnitIds,
       includeRentals: true,
       enabled: Boolean(unitId),
     }
   );
+
+  // Resolve tautan pendek Google Maps (maps.app.goo.gl / goo.gl) agar bisa ditampilkan di iframe peta
+  const branchRawMapsUrl = (branch?.google_maps_url || "").trim();
+  const branchMapsFallbackQuery = [
+    branch?.nama_cabang || unit?.branches?.nama_cabang || "",
+    branch?.alamat || "",
+    branch?.kota || unit?.branches?.kota || "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  useEffect(() => {
+    if (!branchRawMapsUrl || !isShortGoogleMapsUrl(branchRawMapsUrl)) return;
+    let active = true;
+    const params = new URLSearchParams({
+      url: branchRawMapsUrl,
+      fallback: branchMapsFallbackQuery,
+    });
+    fetch(`/api/maps-embed?${params.toString()}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active) return;
+        if (json?.success && typeof json.embedUrl === "string" && json.embedUrl) {
+          setResolvedShortMapState({
+            sourceUrl: branchRawMapsUrl,
+            embedUrl: json.embedUrl,
+          });
+        }
+      })
+      .catch(() => {
+        // Tetap gunakan fallback embed alamat cabang
+      });
+    return () => {
+      active = false;
+    };
+  }, [branchRawMapsUrl, branchMapsFallbackQuery]);
+
+  const branchMapsEmbedUrl = useMemo(() => {
+    if (branchRawMapsUrl) {
+      const direct = extractGoogleMapsEmbedFromUrl(branchRawMapsUrl);
+      if (direct) return direct;
+      if (
+        resolvedShortMapState &&
+        resolvedShortMapState.sourceUrl === branchRawMapsUrl
+      ) {
+        return resolvedShortMapState.embedUrl;
+      }
+    }
+    return getFallbackGoogleMapsEmbedUrl(branchMapsFallbackQuery);
+  }, [branchRawMapsUrl, branchMapsFallbackQuery, resolvedShortMapState]);
 
   const isDateBookedForUnit = useCallback(
     (targetUnitId: string, dateKey: string) => {
@@ -906,17 +975,26 @@ function DetailUnitContent() {
         </span>
       </div>
 
-      <div className="relative rounded-2xl apple-deep-blue-banner h-36 p-4 flex items-end justify-end overflow-hidden">
+      <div className="relative rounded-2xl h-40 sm:h-40 overflow-hidden border border-[#D2D2D7]/60 bg-[#E8F2FF]/40">
+        <iframe
+          title={`Peta Lokasi ${branchName}`}
+          src={branchMapsEmbedUrl}
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          allowFullScreen
+          className="h-full w-full border-0"
+        />
         <a
           href={
-            branch?.google_maps_url ||
-            `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-              `${branchName} ${branchAlamat} ${branchKota}`
-            )}`
+            branch
+              ? getBranchGoogleMapsUrl(branch)
+              : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                  `${branchName} ${branchAlamat} ${branchKota}`
+                )}`
           }
           target="_blank"
           rel="noopener noreferrer"
-          className="relative z-10 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[11.5px] font-semibold text-[#0071E3] hover:bg-[#E8F2FF] transition-colors shadow-xs"
+          className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur-sm px-3.5 py-1.5 text-[11.5px] font-semibold text-[#0071E3] hover:bg-[#E8F2FF] transition-colors shadow-md border border-[#D2D2D7]/60"
         >
           <GoogleMapsIcon className="h-3.5 w-3.5" />
           <span>Buka di Google Maps ↗</span>

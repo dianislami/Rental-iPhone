@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
 import { uploadIphoneImage } from "@/lib/supabase/iphone-storage";
 
@@ -48,32 +48,15 @@ export async function GET() {
     const rentalCountMap = new Map<string, number>();
 
     try {
-      const rpcRes = await supabase.rpc(
-        "get_iphone_rental_counts"
-      );
+      const serviceClient = createServiceRoleClient();
+      if (serviceClient) {
+        const { data: svcRentals, error: svcErr } = await serviceClient
+          .from("rentals")
+          .select("iphone_id")
+          .neq("status_sewa", "dibatalkan");
 
-      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
-        rpcRes.data.forEach(
-          (row: Record<string, unknown>) => {
-            const id =
-              typeof row.iphone_id === "string"
-                ? row.iphone_id
-                : "";
-
-            const count = Number(row.rental_count) || 0;
-
-            if (id) rentalCountMap.set(id, count);
-          }
-        );
-      } else {
-        const { data: rentalRows, error: rentalErr } =
-          await supabase
-            .from("rentals")
-            .select("iphone_id")
-            .neq("status_sewa", "dibatalkan");
-
-        if (!rentalErr && Array.isArray(rentalRows)) {
-          rentalRows.forEach((row) => {
+        if (!svcErr && Array.isArray(svcRentals)) {
+          svcRentals.forEach((row) => {
             if (row.iphone_id) {
               rentalCountMap.set(
                 row.iphone_id,
@@ -81,6 +64,42 @@ export async function GET() {
               );
             }
           });
+        }
+      } else {
+        const rpcRes = await supabase.rpc(
+          "get_iphone_rental_counts"
+        );
+
+        if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+          rpcRes.data.forEach(
+            (row: Record<string, unknown>) => {
+              const id =
+                typeof row.iphone_id === "string"
+                  ? row.iphone_id
+                  : "";
+
+              const count = Number(row.rental_count) || 0;
+
+              if (id) rentalCountMap.set(id, count);
+            }
+          );
+        } else {
+          const { data: rentalRows, error: rentalErr } =
+            await supabase
+              .from("rentals")
+              .select("iphone_id")
+              .neq("status_sewa", "dibatalkan");
+
+          if (!rentalErr && Array.isArray(rentalRows)) {
+            rentalRows.forEach((row) => {
+              if (row.iphone_id) {
+                rentalCountMap.set(
+                  row.iphone_id,
+                  (rentalCountMap.get(row.iphone_id) || 0) + 1
+                );
+              }
+            });
+          }
         }
       }
     } catch {

@@ -68,7 +68,7 @@ export async function GET(
         message: "Detail iPhone berhasil diambil.",
         data,
       },
-      { status: 200 }
+      { status: 200, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
     console.error("GET IPHONE ERROR:", error);

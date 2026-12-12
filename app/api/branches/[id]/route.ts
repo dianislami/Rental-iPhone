@@ -19,7 +19,7 @@ export async function GET(
 
     const { data, error } = await supabase
       .from("branches")
-      .select("id, nama_cabang, alamat, kota, created_at")
+      .select("id, nama_cabang, alamat, kota, no_whatsapp, google_maps_url, created_at")
       .eq("id", id)
       .maybeSingle();
 
@@ -103,6 +103,8 @@ export async function PATCH(
       nama_cabang?: string;
       kota?: string;
       alamat?: string | null;
+      no_whatsapp?: string | null;
+      google_maps_url?: string | null;
     } = {};
 
     if (Object.hasOwn(body, "nama_cabang")) {
@@ -159,6 +161,82 @@ export async function PATCH(
           : null;
     }
 
+    if (Object.hasOwn(body, "no_whatsapp")) {
+      if (
+        body.no_whatsapp !== null &&
+        typeof body.no_whatsapp !== "string"
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Format nomor WhatsApp tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const trimmedWa =
+        typeof body.no_whatsapp === "string"
+          ? body.no_whatsapp.trim() || null
+          : null;
+
+      if (trimmedWa) {
+        const waDigits = trimmedWa.replace(/\D/g, "");
+        if (waDigits.length < 8 || waDigits.length > 15) {
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                "Nomor WhatsApp cabang tidak valid. Gunakan 8–15 digit angka (contoh: 081234567890 atau +62 812-3456-7890).",
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      updates.no_whatsapp = trimmedWa;
+    }
+
+    if (Object.hasOwn(body, "google_maps_url")) {
+      if (
+        body.google_maps_url !== null &&
+        typeof body.google_maps_url !== "string"
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Format tautan Google Maps tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const trimmedMaps =
+        typeof body.google_maps_url === "string"
+          ? body.google_maps_url.trim() || null
+          : null;
+
+      if (trimmedMaps) {
+        try {
+          const parsed = new URL(trimmedMaps);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            throw new Error("Invalid protocol");
+          }
+        } catch {
+          return NextResponse.json(
+            {
+              success: false,
+              message:
+                "Tautan Google Maps tidak valid. Pastikan diawali dengan https:// atau http://.",
+            },
+            { status: 400 }
+          );
+        }
+      }
+
+      updates.google_maps_url = trimmedMaps;
+    }
+
     if (Object.keys(updates).length === 0) {
       return NextResponse.json(
         {
@@ -201,7 +279,7 @@ export async function PATCH(
       .from("branches")
       .update(updates)
       .eq("id", id)
-      .select("id, nama_cabang, alamat, kota, created_at")
+      .select("id, nama_cabang, alamat, kota, no_whatsapp, google_maps_url, created_at")
       .maybeSingle();
 
     if (error) {
