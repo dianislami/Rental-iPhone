@@ -104,9 +104,173 @@ function formatFullIndonesianDate(key: string, todayKey: string): string {
 type BookedSlot = {
   id: string;
   tanggal_pengambilan: string;
+  jam_pengambilan?: string | null;
   tanggal_pengembalian: string;
+  jam_pengembalian?: string | null;
   status_sewa: "terjadwal" | "sedang_disewa";
 };
+
+type DayBookingKind = "free" | "partial" | "full";
+
+interface DayBookingInfo {
+  kind: DayBookingKind;
+  bookedLabel: string;
+  freeLabel: string;
+}
+
+const OP_START_MIN = 9 * 60; // 09:00 WIB
+const OP_END_MIN = 22 * 60; // 22:00 WIB
+
+function parseHmToMinutes(
+  timeStr: string | null | undefined,
+  fallback: number
+): number {
+  if (!timeStr) return fallback;
+  const match = timeStr.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return fallback;
+  const h = Math.min(24, Math.max(0, Number(match[1])));
+  const m = Math.min(59, Math.max(0, Number(match[2])));
+  return h * 60 + m;
+}
+
+function formatMinutesToHm(mins: number): string {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.round(mins)));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function dateKeyToEpochMin(ymd: string): number {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return Math.floor(Date.UTC(y || 2026, (m || 1) - 1, d || 1) / 60000);
+}
+
+// Batas minimum durasi kosong agar tanggal ditampilkan kuning (Sebagian Tersedia): 12 jam
+const MIN_PARTIAL_AVAIL_MIN = 12 * 60;
+
+function getDateBookingInfo(
+  slots: BookedSlot[],
+  dateKey: string
+): DayBookingInfo {
+  if (!dateKey || slots.length === 0) {
+    return { kind: "free", bookedLabel: "", freeLabel: "09:00 – 22:00 WIB" };
+  }
+
+  const dayZero = dateKeyToEpochMin(dateKey);
+  const dayEnd = dayZero + 24 * 60;
+  const dayOpStart = dayZero + OP_START_MIN;
+  const dayOpEnd = dayZero + OP_END_MIN;
+
+  // Konversi seluruh slot sewa ke timeline absolut (menit UTC) untuk cek jeda >= 12 jam secara akurat
+  const absBookedRaw: Array<[number, number]> = [];
+  for (const s of slots) {
+    if (!s.tanggal_pengambilan || !s.tanggal_pengembalian) continue;
+    const sDay = dateKeyToEpochMin(s.tanggal_pengambilan);
+    const eDay = dateKeyToEpochMin(s.tanggal_pengembalian);
+
+    if (!s.jam_pengambilan && !s.jam_pengembalian) {
+      absBookedRaw.push([sDay, eDay + 24 * 60]);
+      continue;
+    }
+
+    const startAbs =
+      sDay + parseHmToMinutes(s.jam_pengambilan, OP_START_MIN);
+    const rawEndAbs =
+      eDay + parseHmToMinutes(s.jam_pengembalian, OP_END_MIN);
+    const endAbs = rawEndAbs > startAbs ? rawEndAbs : startAbs + 60;
+    absBookedRaw.push([startAbs, endAbs]);
+  }
+
+  if (absBookedRaw.length === 0) {
+    return { kind: "free", bookedLabel: "", freeLabel: "09:00 – 22:00 WIB" };
+  }
+
+  // Gabungkan interval terbooking yang saling beririsan / berdempetan
+  absBookedRaw.sort((a, b) => a[0] - b[0]);
+  const mergedAbsBooked: Array<[number, number]> = [];
+  for (const [s, e] of absBookedRaw) {
+    const last = mergedAbsBooked[mergedAbsBooked.length - 1];
+    if (last && s <= last[1]) {
+      last[1] = Math.max(last[1], e);
+    } else {
+      mergedAbsBooked.push([s, e]);
+    }
+  }
+
+  // Ambil interval yang menyentuh hari target [dayZero, dayEnd]
+  const dayBooked: Array<[number, number]> = [];
+  for (const [s, e] of mergedAbsBooked) {
+    if (e <= dayZero || s >= dayEnd) continue;
+    dayBooked.push([Math.max(dayZero, s) - dayZero, Math.min(dayEnd, e) - dayZero]);
+  }
+
+  if (dayBooked.length === 0) {
+    return { kind: "free", bookedLabel: "", freeLabel: "09:00 – 22:00 WIB" };
+  }
+
+  // Bangun celah kosong absolut di antara booking yang bersinggungan dengan jam operasional hari ini
+  const validFreeWindows: Array<[number, number]> = [];
+  let prevEnd = -Infinity;
+  for (let i = 0; i <= mergedAbsBooked.length; i++) {
+    const gapStart = prevEnd;
+    const gapEnd = i < mergedAbsBooked.length ? mergedAbsBooked[i][0] : Infinity;
+
+    if (gapEnd > dayOpStart && gapStart < dayOpEnd) {
+      const pickupStartAbs = Math.max(dayOpStart, gapStart);
+      const continuousFreeMin = gapEnd - pickupStartAbs;
+      // Harus sempat diambil sebelum jam tutup (22:00) DAN kosong minimal 12 jam berturut-turut
+      if (pickupStartAbs < dayOpEnd && continuousFreeMin >= MIN_PARTIAL_AVAIL_MIN) {
+        validFreeWindows.push([pickupStartAbs, gapEnd]);
+      }
+    }
+
+    if (i < mergedAbsBooked.length) {
+      prevEnd = mergedAbsBooked[i][1];
+    }
+  }
+
+  // Format label jam terbooking pada hari target
+  const bookedParts = dayBooked
+    .filter(([, e]) => e > OP_START_MIN)
+    .filter(([s]) => s < OP_END_MIN)
+    .map(([s, e]) => {
+      if (s <= 0 && e >= 24 * 60) return "Seharian penuh";
+      if (s <= OP_START_MIN && e < OP_END_MIN) {
+        return `s/d ${formatMinutesToHm(e)}`;
+      }
+      if (s > OP_START_MIN && e >= OP_END_MIN) {
+        return `mulai ${formatMinutesToHm(s)}`;
+      }
+      return `${formatMinutesToHm(s)} – ${formatMinutesToHm(e)}`;
+    });
+
+  const bookedLabel =
+    bookedParts.length > 0 ? `${bookedParts.join(", ")} WIB` : "Seharian penuh";
+
+  // Jika sisa waktu kosong kurang dari 12 jam, tetap anggap Penuh (Merah)
+  if (validFreeWindows.length === 0) {
+    return {
+      kind: "full",
+      bookedLabel,
+      freeLabel: "",
+    };
+  }
+
+  const freeParts = validFreeWindows.map(([pickupStartAbs, gapEndAbs]) => {
+    const startRel = pickupStartAbs - dayZero;
+    if (gapEndAbs <= dayOpEnd) {
+      const endRel = gapEndAbs - dayZero;
+      return `${formatMinutesToHm(startRel)} – ${formatMinutesToHm(endRel)}`;
+    }
+    return `mulai ${formatMinutesToHm(startRel)}`;
+  });
+
+  return {
+    kind: "partial",
+    bookedLabel,
+    freeLabel: `${freeParts.join(" & ")} WIB`,
+  };
+}
 
 function DetailUnitContent() {
   const params = useParams<{ id: string }>();
@@ -385,32 +549,36 @@ function DetailUnitContent() {
     return getFallbackGoogleMapsEmbedUrl(branchMapsFallbackQuery);
   }, [branchRawMapsUrl, branchMapsFallbackQuery, resolvedShortMapState]);
 
-  const isDateBookedForUnit = useCallback(
-    (targetUnitId: string, dateKey: string) => {
-      if (!dateKey || !targetUnitId) return false;
+  const getBookingInfoForUnit = useCallback(
+    (targetUnitId: string, dateKey: string): DayBookingInfo => {
+      if (!dateKey || !targetUnitId) {
+        return { kind: "free", bookedLabel: "", freeLabel: "09:00 – 22:00 WIB" };
+      }
       const slots = bookedSlotsByUnitId[targetUnitId] || [];
-      return slots.some(
-        (slot) =>
-          slot.tanggal_pengambilan &&
-          slot.tanggal_pengembalian &&
-          dateKey >= slot.tanggal_pengambilan &&
-          dateKey <= slot.tanggal_pengembalian
-      );
+      return getDateBookingInfo(slots, dateKey);
     },
     [bookedSlotsByUnitId]
   );
 
-  // Helper to check if a dateKey falls within any active/reserved rental period of currently selected unit
+  const isDateBookedForUnit = useCallback(
+    (targetUnitId: string, dateKey: string) => {
+      return getBookingInfoForUnit(targetUnitId, dateKey).kind === "full";
+    },
+    [getBookingInfoForUnit]
+  );
+
+  const getDateBookingStatus = useCallback(
+    (dateKey: string): DayBookingInfo => {
+      return getDateBookingInfo(bookedSlots, dateKey);
+    },
+    [bookedSlots]
+  );
+
+  // Tanggal dianggap penuh terbooking (tidak bisa dipilih sama sekali) hanya bila kind === "full"
   const isDateBooked = useCallback(
     (dateKey: string) => {
       if (!dateKey) return false;
-      return bookedSlots.some(
-        (slot) =>
-          slot.tanggal_pengambilan &&
-          slot.tanggal_pengembalian &&
-          dateKey >= slot.tanggal_pengambilan &&
-          dateKey <= slot.tanggal_pengembalian
-      );
+      return getDateBookingInfo(bookedSlots, dateKey).kind === "full";
     },
     [bookedSlots]
   );
@@ -461,6 +629,9 @@ function DetailUnitContent() {
       isPast: boolean;
       isToday: boolean;
       isBooked: boolean;
+      bookingKind: DayBookingKind;
+      bookedLabel: string;
+      freeLabel: string;
       status: "available" | "reserved";
     }> = [];
 
@@ -471,6 +642,9 @@ function DetailUnitContent() {
         isPast: true,
         isToday: false,
         isBooked: false,
+        bookingKind: "free",
+        bookedLabel: "",
+        freeLabel: "",
         status: "available",
       });
     }
@@ -482,20 +656,29 @@ function DetailUnitContent() {
       const key = toDateKey(d);
       const isPast = Boolean(todayKey && key < todayKey);
       const isToday = key === todayKey;
-      const booked = isDateBooked(key);
+      const bookingInfo = getDateBookingStatus(key);
+      const isFullBooked = bookingInfo.kind === "full";
 
       cells.push({
         dateKey: key,
         dayNumber: day,
         isPast,
         isToday,
-        isBooked: booked,
-        status: isUnitActive && !booked ? "available" : "reserved",
+        isBooked: isFullBooked,
+        bookingKind: bookingInfo.kind,
+        bookedLabel: bookingInfo.bookedLabel,
+        freeLabel: bookingInfo.freeLabel,
+        status: isUnitActive && !isFullBooked ? "available" : "reserved",
       });
     }
 
     return cells;
-  }, [viewYear, viewMonth, todayKey, unit, isDateBooked]);
+  }, [viewYear, viewMonth, todayKey, unit, getDateBookingStatus]);
+
+  const selectedDateBookingInfo = useMemo(
+    () => (selectedDateKey ? getDateBookingStatus(selectedDateKey) : null),
+    [selectedDateKey, getDateBookingStatus]
+  );
 
   const canGoPrevMonth =
     viewYear > minYear || (viewYear === minYear && viewMonth > minMonth);
@@ -1257,8 +1440,12 @@ function DetailUnitContent() {
             Tersedia
           </span>
           <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-500"></span>
+            Sebagian Tersedia
+          </span>
+          <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-red-500"></span>
-            Disewa
+            Penuh / Disewa
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#D2D2D7]"></span>
@@ -1416,39 +1603,55 @@ function DetailUnitContent() {
           );
           const isDisabled =
             cell.isPast || (cell.status === "reserved" && !hasFreeSiblingOnDate);
+          const isPartialDay =
+            !cell.isPast &&
+            cell.bookingKind === "partial" &&
+            unit.status === "aktif";
           const colIdx = idx % 7;
           const isTooltipForcedOpen = tappedTooltipDateKey === cell.dateKey;
 
           const tooltipConfig = hasFreeSiblingOnDate
             ? {
                 dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]",
-                title: `Unit ${unit.warna} sudah disewa`,
+                title: `Unit ${unit.warna} penuh disewa`,
                 subtitle: "Warna lain tersedia • Klik untuk lihat",
+                extraLine: "",
               }
             : cell.isBooked && !cell.isPast
             ? {
                 dotClass: "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.75)]",
-                title: "Sudah Disewa / Direservasi",
+                title: "Penuh Disewa / Direservasi",
                 subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear} • Tidak tersedia`,
+                extraLine: "",
+              }
+            : isPartialDay
+            ? {
+                dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.8)]",
+                title: "Sebagian Tersedia (Sewa Per Jam)",
+                subtitle: `Terisi: ${cell.bookedLabel}`,
+                extraLine: `Bisa sewa: ${cell.freeLabel}`,
               }
             : unit.status === "perawatan" && !cell.isPast
             ? {
                 dotClass: "bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]",
                 title: "Unit Dalam Perawatan",
                 subtitle: "Sementara belum dapat disewa",
+                extraLine: "",
               }
             : cell.isPast
             ? {
                 dotClass: "bg-zinc-400",
                 title: "Tanggal Sudah Terlewat",
                 subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear}`,
+                extraLine: "",
               }
             : {
                 dotClass: "bg-[#38BDF8] shadow-[0_0_8px_rgba(56,189,248,0.7)]",
                 title: isSelected
                   ? "Tanggal Terpilih"
-                  : "Tersedia untuk Disewa",
-                subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear}`,
+                  : "Tersedia Seharian",
+                subtitle: `${cell.dayNumber} ${MONTH_NAMES_ID[viewMonth]} ${viewYear} • 09:00 – 22:00 WIB`,
+                extraLine: "",
               };
 
           const tooltipPosClass =
@@ -1480,7 +1683,7 @@ function DetailUnitContent() {
               {/* Custom Apple-Style Floating Tooltip */}
               <div
                 role="tooltip"
-                className={`pointer-events-none absolute bottom-full ${tooltipPosClass} mb-2 z-30 w-max max-w-[215px] rounded-2xl bg-[#11131A]/95 backdrop-blur-md px-3 py-2 text-left border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.32)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`pointer-events-none absolute bottom-full ${tooltipPosClass} mb-2 z-30 w-max max-w-[240px] rounded-2xl bg-[#11131A]/95 backdrop-blur-md px-3 py-2 text-left border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.32)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   isTooltipForcedOpen
                     ? "opacity-100 translate-y-0 scale-100"
                     : "opacity-0 translate-y-1.5 scale-95 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:translate-y-0 group-focus-within:scale-100"
@@ -1494,9 +1697,18 @@ function DetailUnitContent() {
                     <p className="text-[11px] font-bold leading-snug text-white whitespace-nowrap">
                       {tooltipConfig.title}
                     </p>
-                    <p className="text-[10px] font-medium leading-tight text-white/70 mt-0.5 whitespace-nowrap">
+                    <p
+                      className={`text-[10px] font-medium leading-tight mt-0.5 whitespace-nowrap ${
+                        isPartialDay ? "text-amber-300" : "text-white/70"
+                      }`}
+                    >
                       {tooltipConfig.subtitle}
                     </p>
+                    {tooltipConfig.extraLine && (
+                      <p className="text-[10px] font-semibold leading-tight text-emerald-300 mt-0.5 whitespace-nowrap">
+                        {tooltipConfig.extraLine}
+                      </p>
+                    )}
                   </div>
                 </div>
                 <span
@@ -1521,13 +1733,17 @@ function DetailUnitContent() {
                 }}
                 className={`relative w-full flex flex-col items-center justify-center h-11 rounded-xl text-[13px] font-semibold transition-all ${
                   isSelected
-                    ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
+                    ? isPartialDay
+                      ? "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 ring-2 ring-amber-400 scale-[1.03]"
+                      : "bg-[#0071E3] text-white shadow-sm shadow-[#0071E3]/30 scale-[1.03]"
                     : cell.isBooked && !cell.isPast
                     ? `bg-red-50 text-red-600/85 border border-red-200/80 line-through ${
                         hasFreeSiblingOnDate
                           ? "cursor-pointer hover:border-[#0071E3]/60"
                           : "cursor-not-allowed"
                       }`
+                    : isPartialDay
+                    ? "bg-amber-50 text-amber-800 border border-amber-300/90 hover:bg-amber-100 hover:border-amber-500 cursor-pointer"
                     : isDisabled
                     ? "bg-[#F5F5F7]/50 text-[#D2D2D7] cursor-not-allowed"
                     : cell.isToday
@@ -1539,9 +1755,13 @@ function DetailUnitContent() {
                 <span
                   className={`mt-0.5 h-1 w-1 rounded-full ${
                     isSelected
-                      ? "bg-white"
+                      ? isPartialDay
+                        ? "bg-amber-300"
+                        : "bg-white"
                       : cell.isBooked && !cell.isPast
                       ? "bg-red-500"
+                      : isPartialDay
+                      ? "bg-amber-500"
                       : isDisabled
                       ? "bg-transparent"
                       : "bg-[#0071E3]"
@@ -1590,6 +1810,22 @@ function DetailUnitContent() {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {selectedDateBookingInfo?.kind === "partial" && (
+        <div className="mt-3.5 rounded-2xl bg-amber-500/12 border border-amber-500/35 px-3.5 py-2.5 text-[11.5px] leading-snug text-amber-800 space-y-1">
+          <p className="font-bold flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
+            <span>Tersedia Sebagian pada {selectedDateLabel}</span>
+          </p>
+          <p className="text-[11px]">
+            Unit terisi pukul <strong>{selectedDateBookingInfo.bookedLabel}</strong>, namun{" "}
+            <strong className="text-emerald-700">
+              bisa disewa pukul {selectedDateBookingInfo.freeLabel}
+            </strong>
+            .
+          </p>
         </div>
       )}
 

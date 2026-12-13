@@ -270,6 +270,17 @@ export async function PATCH(
 
     const supabase = await createClient();
 
+    // Ambil branch_id sebelumnya sebelum update (untuk aturan pemindahan cabang)
+    let previousBranchId: string | null = null;
+    if (typeof updates.branch_id === "string") {
+      const { data: existingUnit } = await supabase
+        .from("iphones")
+        .select("branch_id")
+        .eq("id", id)
+        .maybeSingle();
+      previousBranchId = existingUnit?.branch_id || null;
+    }
+
     let uploadedFilePath: string | null = null;
 
     // Jika admin mengganti gambar, upload ke Supabase Storage
@@ -355,6 +366,28 @@ export async function PATCH(
         },
         { status: 404 }
       );
+    }
+
+    // Jika unit dipindahkan ke cabang lain:
+    // - HANYA transaksi aktif (sedang_disewa & terjadwal) yang ikut pindah ke cabang baru
+    // - Transaksi selesai & dibatalkan TETAP bertahan di cabang sebelumnya (arsip & keuangan tetap di cabang lama)
+    if (
+      typeof updates.branch_id === "string" &&
+      previousBranchId &&
+      previousBranchId !== updates.branch_id
+    ) {
+      const { error: moveRentalsErr } = await supabase
+        .from("rentals")
+        .update({ branch_id: updates.branch_id })
+        .eq("iphone_id", id)
+        .in("status_sewa", ["sedang_disewa", "terjadwal"]);
+
+      if (moveRentalsErr) {
+        console.error(
+          "MOVE ACTIVE RENTALS ON BRANCH CHANGE ERROR:",
+          moveRentalsErr
+        );
+      }
     }
 
     return NextResponse.json(

@@ -11,8 +11,17 @@ const uuidRegex =
 export interface BookedSlot {
   id: string;
   tanggal_pengambilan: string;
+  jam_pengambilan?: string | null;
   tanggal_pengembalian: string;
+  jam_pengembalian?: string | null;
   status_sewa: "terjadwal" | "sedang_disewa";
+}
+
+function normalizeTimeHm(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!/^\d{2}:\d{2}/.test(trimmed)) return null;
+  return trimmed.slice(0, 5);
 }
 
 // GET: Mengambil jadwal sewa aktif/terjadwal milik satu unit iPhone (tanpa data pribadi pelanggan)
@@ -30,12 +39,14 @@ export async function GET(
       );
     }
 
-    // 0. Jika SUPABASE_SERVICE_ROLE_KEY tersedia di server, baca hanya 4 kolom tanggal (tanpa data pribadi)
+    // 0. Jika SUPABASE_SERVICE_ROLE_KEY tersedia di server, baca hanya kolom jadwal tanggal & jam (tanpa data pribadi)
     const serviceClient = createServiceRoleClient();
     if (serviceClient) {
       const { data: svcData, error: svcError } = await serviceClient
         .from("rentals")
-        .select("id, tanggal_pengambilan, tanggal_pengembalian, status_sewa")
+        .select(
+          "id, tanggal_pengambilan, jam_pengambilan, tanggal_pengembalian, jam_pengembalian, status_sewa"
+        )
         .eq("iphone_id", id)
         .in("status_sewa", ["terjadwal", "sedang_disewa"])
         .order("tanggal_pengambilan", { ascending: true });
@@ -47,10 +58,12 @@ export async function GET(
             0,
             10
           ),
+          jam_pengambilan: normalizeTimeHm(row.jam_pengambilan),
           tanggal_pengembalian: String(row.tanggal_pengembalian || "").slice(
             0,
             10
           ),
+          jam_pengembalian: normalizeTimeHm(row.jam_pengembalian),
           status_sewa:
             row.status_sewa === "sedang_disewa"
               ? "sedang_disewa"
@@ -79,10 +92,12 @@ export async function GET(
             0,
             10
           ),
+          jam_pengambilan: normalizeTimeHm(row.jam_pengambilan),
           tanggal_pengembalian: String(row.tanggal_pengembalian || "").slice(
             0,
             10
           ),
+          jam_pengembalian: normalizeTimeHm(row.jam_pengembalian),
           status_sewa:
             row.status_sewa === "sedang_disewa"
               ? "sedang_disewa"
@@ -99,10 +114,12 @@ export async function GET(
       );
     }
 
-    // 2. Fallback: Query langsung kolom tanggal saja dari tabel rentals (hanya terjadwal & sedang_disewa)
+    // 2. Fallback: Query langsung kolom tanggal & jam dari tabel rentals (hanya terjadwal & sedang_disewa)
     const { data, error } = await supabase
       .from("rentals")
-      .select("id, tanggal_pengambilan, tanggal_pengembalian, status_sewa")
+      .select(
+        "id, tanggal_pengambilan, jam_pengambilan, tanggal_pengembalian, jam_pengembalian, status_sewa"
+      )
       .eq("iphone_id", id)
       .in("status_sewa", ["terjadwal", "sedang_disewa"])
       .order("tanggal_pengambilan", { ascending: true });
@@ -122,7 +139,9 @@ export async function GET(
     const slots: BookedSlot[] = (data || []).map((row) => ({
       id: String(row.id),
       tanggal_pengambilan: String(row.tanggal_pengambilan || "").slice(0, 10),
+      jam_pengambilan: normalizeTimeHm(row.jam_pengambilan),
       tanggal_pengembalian: String(row.tanggal_pengembalian || "").slice(0, 10),
+      jam_pengembalian: normalizeTimeHm(row.jam_pengembalian),
       status_sewa:
         row.status_sewa === "sedang_disewa" ? "sedang_disewa" : "terjadwal",
     }));

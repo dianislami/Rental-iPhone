@@ -317,10 +317,16 @@ html.dark .hover\:bg-\[\#0077ED\]:hover {
 
 /* Semantic Status Badges */
 html[data-theme="dark"] .bg-emerald-50,
-html.dark .bg-emerald-50 {
+html[data-theme="dark"] .bg-emerald-50\/90,
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/90 {
   background-color: rgba(16, 185, 129, 0.16) !important;
 }
+html[data-theme="dark"] .border-emerald-200,
+html[data-theme="dark"] .border-emerald-200\/80,
 html[data-theme="dark"] .border-emerald-200\/70,
+html.dark .border-emerald-200,
+html.dark .border-emerald-200\/80,
 html.dark .border-emerald-200\/70 {
   border-color: rgba(52, 211, 153, 0.3) !important;
 }
@@ -332,13 +338,21 @@ html.dark .text-emerald-700 {
 }
 
 html[data-theme="dark"] .bg-amber-50,
-html.dark .bg-amber-50 {
+html[data-theme="dark"] .bg-amber-50\/90,
+html[data-theme="dark"] .bg-amber-50\/80,
+html[data-theme="dark"] .bg-amber-100,
+html.dark .bg-amber-50,
+html.dark .bg-amber-50\/90,
+html.dark .bg-amber-50\/80,
+html.dark .bg-amber-100 {
   background-color: rgba(245, 158, 11, 0.16) !important;
 }
 html[data-theme="dark"] .border-amber-200,
 html[data-theme="dark"] .border-amber-200\/80,
+html[data-theme="dark"] .border-amber-300\/80,
 html.dark .border-amber-200,
-html.dark .border-amber-200\/80 {
+html.dark .border-amber-200\/80,
+html.dark .border-amber-300\/80 {
   border-color: rgba(251, 191, 36, 0.34) !important;
 }
 html[data-theme="dark"] .text-amber-700,
@@ -349,21 +363,27 @@ html.dark .text-amber-800 {
 }
 
 html[data-theme="dark"] .bg-red-50,
+html[data-theme="dark"] .bg-red-50\/90,
 html[data-theme="dark"] .bg-red-100,
 html.dark .bg-red-50,
+html.dark .bg-red-50\/90,
 html.dark .bg-red-100 {
   background-color: rgba(239, 68, 68, 0.16) !important;
 }
 html[data-theme="dark"] .text-red-600,
 html[data-theme="dark"] .text-red-600\/85,
 html[data-theme="dark"] .text-red-700,
+html[data-theme="dark"] .text-red-700\/90,
 html.dark .text-red-600,
 html.dark .text-red-600\/85,
-html.dark .text-red-700 {
+html.dark .text-red-700,
+html.dark .text-red-700\/90 {
   color: #f87171 !important;
 }
+html[data-theme="dark"] .border-red-100,
 html[data-theme="dark"] .border-red-200,
 html[data-theme="dark"] .border-red-200\/80,
+html.dark .border-red-100,
 html.dark .border-red-200,
 html.dark .border-red-200\/80 {
   border-color: rgba(248, 113, 113, 0.34) !important;

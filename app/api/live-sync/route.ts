@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
               const { data } = await reader
                 .from("rentals")
                 .select(
-                  "id, tanggal_pengambilan, tanggal_pengembalian, status_sewa"
+                  "id, tanggal_pengambilan, jam_pengambilan, tanggal_pengembalian, jam_pengembalian, status_sewa"
                 )
                 .eq("iphone_id", uid)
                 .in("status_sewa", ["terjadwal", "sedang_disewa"])

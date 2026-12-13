@@ -35,6 +35,7 @@ export interface RentalTransaction {
   lokasi_penggunaan?: string | null;
   jaminan?: string | null;
   catatan?: string | null;
+  denda?: number | null;
   created_at: string;
   customers?: {
     id: string;
@@ -216,4 +217,110 @@ export function getRentalRemainingInfo(rental: RentalTransaction): {
     subLabel: "Tepat Waktu",
     isOverdue: false,
   };
+}
+
+// ======================================================
+// DENDA (FINE) & PEMBATALAN 25% HELPERS
+// ======================================================
+const FINE_TAG_REGEX = /\[\[DENDA:(\d+)\]\]\s*/g;
+
+export function extractRentalFine(
+  rental: Pick<RentalTransaction, "catatan" | "denda">
+): { fineAmount: number; cleanCatatan: string } {
+  const rawCatatan = rental.catatan || "";
+  let tagFine = 0;
+
+  const match = rawCatatan.match(/\[\[DENDA:(\d+)\]\]/);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      tagFine = Math.round(parsed);
+    }
+  }
+
+  const colFine =
+    typeof rental.denda === "number" &&
+    Number.isFinite(rental.denda) &&
+    rental.denda > 0
+      ? Math.round(rental.denda)
+      : 0;
+
+  const cleanCatatan = rawCatatan.replace(FINE_TAG_REGEX, "").trim();
+
+  return {
+    fineAmount: colFine > 0 ? colFine : tagFine,
+    cleanCatatan,
+  };
+}
+
+export function encodeCatatanWithFine(
+  cleanCatatan: string,
+  fineAmount: number
+): string | null {
+  const stripped = cleanCatatan.replace(FINE_TAG_REGEX, "").trim();
+  const safeFine =
+    Number.isFinite(fineAmount) && fineAmount > 0 ? Math.round(fineAmount) : 0;
+
+  if (safeFine > 0) {
+    return stripped
+      ? `[[DENDA:${safeFine}]] ${stripped}`
+      : `[[DENDA:${safeFine}]]`;
+  }
+  return stripped || null;
+}
+
+/**
+ * Aturan pembatalan transaksi:
+ * - Potongan tetap 25% dari total harga sewa (berlaku untuk DP 30%, DP 50%, maupun Lunas 100%).
+ * - Maksimal sebesar uang yang sudah dibayarkan pelanggan (jika belum bayar Rp 0, masuk Rp 0).
+ * - Sisa dana yang sudah masuk dikembalikan ke pelanggan (refund).
+ */
+export function getRentalCancellationBreakdown(
+  rental: Pick<
+    RentalTransaction,
+    "total_bayar" | "dp" | "status_pembayaran"
+  >
+): {
+  total: number;
+  paidAmount: number;
+  cancelFeeTarget: number;
+  retainedFee: number;
+  refundAmount: number;
+} {
+  const total = Math.max(0, Number(rental.total_bayar) || 0);
+  const rawDp = Math.max(0, Number(rental.dp) || 0);
+  const paidAmount =
+    rental.status_pembayaran === "lunas" ? Math.max(total, rawDp) : rawDp;
+  const cancelFeeTarget = Math.round(total * 0.25);
+  const retainedFee = Math.min(paidAmount, cancelFeeTarget);
+  const refundAmount = Math.max(0, paidAmount - retainedFee);
+
+  return {
+    total,
+    paidAmount,
+    cancelFeeTarget,
+    retainedFee,
+    refundAmount,
+  };
+}
+
+/**
+ * Total pemasukan yang diakui di sistem (Dashboard, Keuangan, Grafik Bulanan, & Excel):
+ * - Jika dibatalkan: potongan pembatalan 25% (maks. uang masuk) + denda jika ada.
+ * - Jika aktif / terjadwal / selesai: pembayaran sewa (lunas = total_bayar, dp = dp) + denda jika ada.
+ */
+export function getRentalRecognizedIncome(rental: RentalTransaction): number {
+  const { fineAmount } = extractRentalFine(rental);
+
+  if (rental.status_sewa === "dibatalkan") {
+    const { retainedFee } = getRentalCancellationBreakdown(rental);
+    return retainedFee + fineAmount;
+  }
+
+  const baseRentalIncome =
+    rental.status_pembayaran === "lunas"
+      ? Number(rental.total_bayar) || 0
+      : Number(rental.dp) || Number(rental.total_bayar) || 0;
+
+  return Math.max(0, baseRentalIncome) + fineAmount;
 }

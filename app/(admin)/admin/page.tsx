@@ -58,9 +58,12 @@ import {
   Branch,
   CustomerRecord,
   ExpenseRecord,
+  extractRentalFine,
   formatShortDateId,
   formatTimeShort,
   getInitials,
+  getRentalCancellationBreakdown,
+  getRentalRecognizedIncome,
   getRentalRemainingInfo,
   IphoneUnit,
   PriceVariant,
@@ -764,11 +767,21 @@ function AdminConsoleContent() {
   }
 
   function handleCancelRental(rental: RentalTransaction) {
+    const cancelInfo = getRentalCancellationBreakdown(rental);
+    const feeNote =
+      cancelInfo.paidAmount > 0
+        ? ` Potongan pembatalan 25% (${formatRupiah(
+            cancelInfo.retainedFee
+          )}) masuk sebagai pemasukan sistem dan sisa dana ${formatRupiah(
+            cancelInfo.refundAmount
+          )} dikembalikan ke penyewa.`
+        : " Belum ada dana masuk (Rp 0), sehingga potongan dan refund Rp 0.";
+
     setConfirmDialog({
       title: "Konfirmasi Batalkan Reservasi Sewa",
       description: `Apakah Anda yakin ingin membatalkan reservasi sewa unit "${
         rental.iphones?.nama_unit || "iPhone"
-      }" untuk pelanggan "${rental.customers?.nama || "-"}"?`,
+      }" untuk pelanggan "${rental.customers?.nama || "-"}"?${feeNote}`,
       confirmText: "Ya, Batalkan Reservasi",
       variant: "danger",
       onConfirm: async () => {
@@ -781,7 +794,15 @@ function AdminConsoleContent() {
             showToast(`⚠️ ${json.message || "Gagal membatalkan transaksi."}`);
             return;
           }
-          showToast("✓ Transaksi penyewaan berhasil dibatalkan.");
+          showToast(
+            cancelInfo.retainedFee > 0
+              ? `✓ Dibatalkan • Potongan 25% (${formatRupiah(
+                  cancelInfo.retainedFee
+                )}) masuk pemasukan, refund ${formatRupiah(
+                  cancelInfo.refundAmount
+                )}.`
+              : "✓ Transaksi penyewaan berhasil dibatalkan."
+          );
           broadcastCatalogUpdate("rental-cancelled");
           fetchAllAdminData();
         } catch {
@@ -840,12 +861,8 @@ function AdminConsoleContent() {
       totalUnits > 0 ? ((rentedCount / totalUnits) * 100).toFixed(1) : "0.0";
 
     const validRentals = rentals.filter((r) => r.status_sewa !== "dibatalkan");
-    const grossIncome = validRentals.reduce(
-      (sum, r) =>
-        sum +
-        (r.status_pembayaran === "lunas"
-          ? Number(r.total_bayar) || 0
-          : Number(r.dp) || Number(r.total_bayar) || 0),
+    const grossIncome = rentals.reduce(
+      (sum, r) => sum + getRentalRecognizedIncome(r),
       0
     );
     const totalExpense = expenses.reduce(
@@ -856,9 +873,13 @@ function AdminConsoleContent() {
       grossIncome > 0
         ? (((grossIncome - totalExpense) / grossIncome) * 100).toFixed(1)
         : "100.0";
+    const validRentalIncome = validRentals.reduce(
+      (sum, r) => sum + getRentalRecognizedIncome(r),
+      0
+    );
     const avgTransaction =
       validRentals.length > 0
-        ? Math.round(grossIncome / validRentals.length)
+        ? Math.round(validRentalIncome / validRentals.length)
         : 0;
 
     return {
@@ -1648,17 +1669,9 @@ function AdminConsoleContent() {
                         branchUnits.length - branchRented
                       );
                       const branchRevenue = rentals
-                        .filter(
-                          (r) =>
-                            r.branch_id === b.id &&
-                            r.status_sewa !== "dibatalkan"
-                        )
+                        .filter((r) => r.branch_id === b.id)
                         .reduce(
-                          (sum, r) =>
-                            sum +
-                            (r.status_pembayaran === "lunas"
-                              ? Number(r.total_bayar) || 0
-                              : Number(r.dp) || Number(r.total_bayar) || 0),
+                          (sum, r) => sum + getRentalRecognizedIncome(r),
                           0
                         );
 
@@ -2654,9 +2667,10 @@ function AdminConsoleContent() {
                   </div>
                   <p className="mt-2.5 sm:mt-3 text-[17px] sm:text-2xl lg:text-3xl font-bold text-[#1D1D1F] truncate">
                     {formatRupiah(
-                      filteredRentals
-                        .filter((r) => r.status_sewa !== "dibatalkan")
-                        .reduce((s, r) => s + (Number(r.total_bayar) || 0), 0)
+                      filteredRentals.reduce(
+                        (s, r) => s + getRentalRecognizedIncome(r),
+                        0
+                      )
                     )}
                   </p>
                 </div>
@@ -2827,13 +2841,48 @@ function AdminConsoleContent() {
                               </td>
 
                               <td className="py-4 px-4">
-                                <p className="font-bold text-[#1D1D1F]">
-                                  {r.price_variants?.nama_varian || "Paket"}
-                                </p>
-                                <p className="text-[11px] font-semibold text-[#0071E3]">
-                                  {formatRupiah(r.total_bayar)} (
-                                  {r.status_pembayaran.toUpperCase()})
-                                </p>
+                                {(() => {
+                                  const { fineAmount } = extractRentalFine(r);
+                                  const cancelInfo =
+                                    r.status_sewa === "dibatalkan"
+                                      ? getRentalCancellationBreakdown(r)
+                                      : null;
+                                  return (
+                                    <>
+                                      <p className="font-bold text-[#1D1D1F]">
+                                        {r.price_variants?.nama_varian || "Paket"}
+                                      </p>
+                                      <p
+                                        className={`text-[11px] font-semibold ${
+                                          cancelInfo
+                                            ? "text-[#86868B] line-through"
+                                            : "text-[#0071E3]"
+                                        }`}
+                                      >
+                                        {formatRupiah(r.total_bayar)} (
+                                        {r.status_pembayaran.toUpperCase()})
+                                      </p>
+                                      {cancelInfo && cancelInfo.paidAmount > 0 && (
+                                        <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
+                                          Masuk 25%:{" "}
+                                          {formatRupiah(cancelInfo.retainedFee)}
+                                          {" • "}
+                                          <span className="text-amber-700">
+                                            Refund{" "}
+                                            {formatRupiah(
+                                              cancelInfo.refundAmount
+                                            )}
+                                          </span>
+                                        </p>
+                                      )}
+                                      {fineAmount > 0 && (
+                                        <span className="mt-1 inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                          + Denda {formatRupiah(fineAmount)}
+                                        </span>
+                                      )}
+                                    </>
+                                  );
+                                })()}
                               </td>
 
                               <td className="py-4 px-4 whitespace-nowrap">
@@ -3045,26 +3094,35 @@ function AdminConsoleContent() {
                       </div>
                     </div>
 
-                    {/* Rows for ALL Units in Branch (Booked Units Sorted First, Hour-Accurate Continuous Bars) */}
+                    {/* Rows for ALL Units in Branch + Moved Units with Historical Completed Rentals */}
                     <div className="max-h-[440px] overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
                     {iphones
-                      .filter(
-                        (u) =>
-                          (u.status !== "nonaktif" ||
-                            rentals.some(
-                              (r) =>
-                                r.iphone_id === u.id &&
-                                (r.status_sewa === "sedang_disewa" ||
-                                  r.status_sewa === "terjadwal" ||
-                                  r.status_sewa === "selesai")
-                            )) &&
-                          (txBranchFilter === "all" ||
-                            u.branch_id === txBranchFilter)
-                      )
+                      .filter((u) => {
+                        const hasCalendarRentalInScope = rentals.some(
+                          (r) =>
+                            r.iphone_id === u.id &&
+                            (txBranchFilter === "all" ||
+                              r.branch_id === txBranchFilter) &&
+                            (r.status_sewa === "sedang_disewa" ||
+                              r.status_sewa === "terjadwal" ||
+                              r.status_sewa === "selesai")
+                        );
+                        if (txBranchFilter === "all") {
+                          return u.status !== "nonaktif" || hasCalendarRentalInScope;
+                        }
+                        if (u.branch_id === txBranchFilter) {
+                          return u.status !== "nonaktif" || hasCalendarRentalInScope;
+                        }
+                        // Unit sudah dipindahkan ke cabang lain: tetap tampil sebagai arsip
+                        // jika memiliki riwayat sewa yang tercatat di cabang ini
+                        return hasCalendarRentalInScope;
+                      })
                       .sort((a, b) => {
                         const aHas = rentals.some(
                           (r) =>
                             r.iphone_id === a.id &&
+                            (txBranchFilter === "all" ||
+                              r.branch_id === txBranchFilter) &&
                             (r.status_sewa === "sedang_disewa" ||
                               r.status_sewa === "terjadwal" ||
                               r.status_sewa === "selesai")
@@ -3072,13 +3130,27 @@ function AdminConsoleContent() {
                         const bHas = rentals.some(
                           (r) =>
                             r.iphone_id === b.id &&
+                            (txBranchFilter === "all" ||
+                              r.branch_id === txBranchFilter) &&
                             (r.status_sewa === "sedang_disewa" ||
                               r.status_sewa === "terjadwal" ||
                               r.status_sewa === "selesai")
                         );
-                        return Number(bHas) - Number(aHas);
+                        if (aHas !== bHas) return Number(bHas) - Number(aHas);
+                        const aMoved =
+                          txBranchFilter !== "all" && a.branch_id !== txBranchFilter;
+                        const bMoved =
+                          txBranchFilter !== "all" && b.branch_id !== txBranchFilter;
+                        return Number(aMoved) - Number(bMoved);
                       })
                       .map((u) => {
+                        const isMovedFromFilterBranch =
+                          txBranchFilter !== "all" &&
+                          u.branch_id !== txBranchFilter;
+                        const movedDestinationKota = isMovedFromFilterBranch
+                          ? branches.find((b) => b.id === u.branch_id)?.kota ||
+                            "Cabang Lain"
+                          : "";
                         const windowStart = timelineDays[0]?.dateStr || "";
                         const windowEnd =
                           timelineDays[timelineDays.length - 1]?.dateStr || "";
@@ -3108,6 +3180,8 @@ function AdminConsoleContent() {
                               .filter(
                                 (r) =>
                                   r.iphone_id === u.id &&
+                                  (txBranchFilter === "all" ||
+                                    r.branch_id === txBranchFilter) &&
                                   (r.status_sewa === "sedang_disewa" ||
                                     r.status_sewa === "terjadwal" ||
                                     r.status_sewa === "selesai")
@@ -3178,6 +3252,14 @@ function AdminConsoleContent() {
                               <p className="text-[10px] text-[#86868B] truncate">
                                 {u.storage} • {u.warna}
                               </p>
+                              {isMovedFromFilterBranch && (
+                                <span
+                                  title={`Unit saat ini berada di ${movedDestinationKota}. Riwayat sewa selesai tetap tercatat di cabang ini.`}
+                                  className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9px] font-bold text-amber-800 max-w-full truncate"
+                                >
+                                  ↪ Pindah ke {movedDestinationKota}
+                                </span>
+                              )}
                             </div>
 
                             {/* Unified Continuous 7-Day Track with Hour-Accurate Non-Overlapping Rental Bars */}

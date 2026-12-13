@@ -16,6 +16,7 @@ import {
 import {
   Branch,
   ExpenseRecord,
+  getRentalRecognizedIncome,
   RentalTransaction,
 } from "@/lib/admin-types";
 import { formatRupiah } from "@/lib/public-data";
@@ -80,10 +81,7 @@ function formatMonthLabel(monthKey: string, short = false): string {
 }
 
 function getRentalIncomeAmount(r: RentalTransaction): number {
-  if (r.status_sewa === "dibatalkan") return 0;
-  return r.status_pembayaran === "lunas"
-    ? Number(r.total_bayar) || 0
-    : Number(r.dp) || Number(r.total_bayar) || 0;
+  return getRentalRecognizedIncome(r);
 }
 
 function getRentalMonthKey(r: RentalTransaction): string {
@@ -181,7 +179,7 @@ export function AdminMonthlyStatsSection({
       );
       const cancelledCount = monthRentals.length - validRentals.length;
 
-      const income = validRentals.reduce(
+      const income = monthRentals.reduce(
         (sum, r) => sum + getRentalIncomeAmount(r),
         0
       );

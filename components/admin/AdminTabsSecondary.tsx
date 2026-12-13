@@ -68,6 +68,9 @@ import {
   AdminProfile,
   Branch,
   CustomerSurveyRecord,
+  extractRentalFine,
+  getRentalCancellationBreakdown,
+  getRentalRecognizedIncome,
   ExpenseRecord,
   formatShortDateId,
   getInitials,
@@ -668,46 +671,54 @@ export function AdminKeuanganTab({
   } = useMemo(() => {
     const list: CashflowEntry[] = [];
 
-    // 1. Income from non-cancelled rentals
-    rentals
-      .filter((r) => r.status_sewa !== "dibatalkan")
-      .forEach((r) => {
-        const incomeVal =
-          r.status_pembayaran === "lunas"
-            ? Number(r.total_bayar) || 0
-            : Number(r.dp) || Number(r.total_bayar) || 0;
-        if (incomeVal <= 0) return;
+    // 1. Income from rentals (including optional fines & 25% retained cancellation fee)
+    rentals.forEach((r) => {
+      const incomeVal = getRentalRecognizedIncome(r);
+      if (incomeVal <= 0) return;
 
-        const dStr = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
-          0,
-          10
-        );
-        if (selectedBranchId !== "all" && r.branch_id !== selectedBranchId)
-          return;
-        if (dateFrom && dStr < dateFrom) return;
-        if (dateTo && dStr > dateTo) return;
+      const dStr = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+        0,
+        10
+      );
+      if (selectedBranchId !== "all" && r.branch_id !== selectedBranchId)
+        return;
+      if (dateFrom && dStr < dateFrom) return;
+      if (dateTo && dStr > dateTo) return;
 
-        const bKota =
-          r.branches?.kota ||
-          branches.find((b) => b.id === r.branch_id)?.kota ||
-          "Aceh";
+      const bKota =
+        r.branches?.kota ||
+        branches.find((b) => b.id === r.branch_id)?.kota ||
+        "Aceh";
+      const { fineAmount } = extractRentalFine(r);
+      const isCancelled = r.status_sewa === "dibatalkan";
+      const cancelInfo = isCancelled
+        ? getRentalCancellationBreakdown(r)
+        : null;
 
-        list.push({
-          id: `inc-${r.id}`,
-          dateStr: dStr,
-          timestamp: new Date(r.created_at || `${dStr}T12:00:00`).getTime(),
-          branchId: r.branch_id,
-          branchName: bKota,
-          title: `Sewa ${r.iphones?.nama_unit || "Unit iPhone"} ${
-            r.iphones?.storage || ""
-          }`.trim(),
-          subtitle: `Penyewa: ${r.customers?.nama || "-"} • ${
-            r.price_variants?.nama_varian || "Harian"
-          }`,
-          type: "income",
-          amount: incomeVal,
-        });
+      list.push({
+        id: `inc-${r.id}`,
+        dateStr: dStr,
+        timestamp: new Date(r.created_at || `${dStr}T12:00:00`).getTime(),
+        branchId: r.branch_id,
+        branchName: bKota,
+        title: isCancelled
+          ? `Potongan Batal 25% - ${r.iphones?.nama_unit || "Unit iPhone"} ${
+              r.iphones?.storage || ""
+            }`.trim()
+          : `Sewa ${r.iphones?.nama_unit || "Unit iPhone"} ${
+              r.iphones?.storage || ""
+            }`.trim(),
+        subtitle: isCancelled
+          ? `Penyewa: ${r.customers?.nama || "-"} • Dibatalkan (Refund ${formatRupiah(
+              cancelInfo?.refundAmount || 0
+            )})${fineAmount > 0 ? ` • +Denda ${formatRupiah(fineAmount)}` : ""}`
+          : `Penyewa: ${r.customers?.nama || "-"} • ${
+              r.price_variants?.nama_varian || "Harian"
+            }${fineAmount > 0 ? ` • +Denda ${formatRupiah(fineAmount)}` : ""}`,
+        type: "income",
+        amount: incomeVal,
       });
+    });
 
     // 2. Expenses from expenses table
     expenses.forEach((e) => {

@@ -42,7 +42,10 @@ import {
 import {
   Branch,
   CustomerRecord,
+  encodeCatatanWithFine,
   ExpenseRecord,
+  extractRentalFine,
+  getRentalCancellationBreakdown,
   IphoneUnit,
   PriceVariant,
   RentalTransaction,
@@ -1418,6 +1421,14 @@ function IphoneUnitModalInner({
                       }`,
                     }))}
                 />
+                {initialUnit && branchId && branchId !== initialUnit.branch_id && (
+                  <p className="mt-1.5 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] leading-relaxed text-amber-800">
+                    <strong>Pemindahan Cabang:</strong> Hanya transaksi aktif
+                    (Sedang Disewa &amp; Reservasi) yang ikut berpindah ke
+                    cabang baru. Riwayat transaksi selesai &amp; pemasukan
+                    sebelumnya tetap tercatat di cabang lama.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -2138,6 +2149,7 @@ function RentalModalInner({
     const tomorrowStr = tomorrow.toISOString().slice(0, 10);
 
     if (initialRental) {
+      const { fineAmount, cleanCatatan } = extractRentalFine(initialRental);
       return {
         namaPelanggan: initialRental.customers?.nama || "",
         noWhatsapp: initialRental.customers?.no_whatsapp || "",
@@ -2152,8 +2164,9 @@ function RentalModalInner({
         jamPengembalian: (initialRental.jam_pengembalian || "14:00").slice(0, 5),
         totalBayar: String(initialRental.total_bayar),
         dp: String(initialRental.dp),
+        denda: fineAmount > 0 ? String(fineAmount) : "",
         statusSewa: initialRental.status_sewa,
-        catatan: initialRental.catatan || "",
+        catatan: cleanCatatan,
       };
     }
 
@@ -2188,6 +2201,7 @@ function RentalModalInner({
       jamPengembalian: autoReturn?.time || "14:00",
       totalBayar: String(initialPrice),
       dp: String(initialPrice),
+      denda: "",
       statusSewa: "terjadwal" as const,
       catatan: "Kondisi mulus 100%, termasuk kabel USB-C & case pelindung.",
     };
@@ -2222,6 +2236,7 @@ function RentalModalInner({
 
   const [totalBayar, setTotalBayar] = useState<string>(initDefaults.totalBayar);
   const [dp, setDp] = useState<string>(initDefaults.dp);
+  const [denda, setDenda] = useState<string>(initDefaults.denda);
   const [statusSewa, setStatusSewa] = useState<
     "terjadwal" | "sedang_disewa" | "selesai" | "dibatalkan"
   >(initDefaults.statusSewa);
@@ -2374,6 +2389,7 @@ function RentalModalInner({
 
   const numTotal = Number(totalBayar) || 0;
   const numDp = Number(dp) || 0;
+  const numDenda = Math.max(0, Math.round(Number(denda) || 0));
   const sisaBayar = Math.max(0, numTotal - numDp);
   const paymentStatus: "belum_bayar" | "dp" | "lunas" =
     numTotal > 0 && numDp >= numTotal
@@ -2381,6 +2397,16 @@ function RentalModalInner({
       : numDp > 0
       ? "dp"
       : "belum_bayar";
+
+  const cancelBreakdown = useMemo(
+    () =>
+      getRentalCancellationBreakdown({
+        total_bayar: numTotal,
+        dp: numDp,
+        status_pembayaran: paymentStatus,
+      }),
+    [numTotal, numDp, paymentStatus]
+  );
 
   function handleSelectPaymentStatus(next: "belum_bayar" | "dp" | "lunas") {
     if (next === "lunas") {
@@ -2448,7 +2474,7 @@ function RentalModalInner({
             status_sewa: statusSewa,
             lokasi_penggunaan: lokasiPenggunaan.trim() || null,
             jaminan: jaminan.trim() || null,
-            catatan: catatan.trim() || null,
+            catatan: encodeCatatanWithFine(catatan, numDenda),
           }),
         });
         const json = await res.json();
@@ -2473,7 +2499,7 @@ function RentalModalInner({
             statusSewa === "sedang_disewa" ? "sedang_disewa" : "terjadwal",
           lokasi_penggunaan: lokasiPenggunaan.trim() || null,
           jaminan: jaminan.trim() || null,
-          catatan: catatan.trim() || null,
+          catatan: encodeCatatanWithFine(catatan, numDenda),
         };
 
         if (defaultConversationId) {
@@ -3012,6 +3038,37 @@ function RentalModalInner({
                   </div>
                 </div>
               </div>
+
+              {/* Optional Fine / Denda Input (Available for ALL units/transactions) */}
+              <div className="pt-2 border-t border-[#D2D2D7]/50">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <label className="text-[10.5px] font-semibold text-[#6E6E73]">
+                    Denda Keterlambatan / Tambahan (Rp){" "}
+                    <span className="font-normal text-[#86868B]">
+                      (Opsional)
+                    </span>
+                  </label>
+                  {numDenda > 0 && (
+                    <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                      Total + Denda: {formatRupiah(numTotal + numDenda)}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={denda}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === "" || Number(val) >= 0) {
+                      setDenda(val);
+                    }
+                  }}
+                  placeholder="0 (kosongkan jika tidak ada denda)"
+                  className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                />
+              </div>
             </div>
           </div>
 
@@ -3045,7 +3102,9 @@ function RentalModalInner({
                     onClick={() => setStatusSewa(st.id)}
                     className={`rounded-xl py-2.5 px-3 text-[12px] font-semibold transition-all cursor-pointer ${
                       statusSewa === st.id
-                        ? "bg-[#0071E3] text-white shadow-xs"
+                        ? st.id === "dibatalkan"
+                          ? "bg-red-600 text-white shadow-xs"
+                          : "bg-[#0071E3] text-white shadow-xs"
                         : "bg-[#F5F5F7] text-[#6E6E73] hover:bg-[#E8F2FF]"
                     }`}
                   >
@@ -3068,6 +3127,50 @@ function RentalModalInner({
                   >
                     ✓ Tandai Lunas
                   </button>
+                </div>
+              )}
+
+              {initialRental && statusSewa === "dibatalkan" && (
+                <div className="mt-2.5 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-red-700">
+                      Aturan Pembatalan (Potongan 25% dari Total Harga)
+                    </span>
+                    <span className="rounded-full bg-red-100 border border-red-200 px-2.5 py-0.5 text-[10.5px] font-bold text-red-700">
+                      Target 25%: {formatRupiah(cancelBreakdown.cancelFeeTarget)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
+                    <div className="rounded-xl bg-white border border-red-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-[#86868B]">
+                        Uang Masuk
+                      </p>
+                      <p className="font-bold text-[#1D1D1F]">
+                        {formatRupiah(cancelBreakdown.paidAmount)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-emerald-700">
+                        Masuk Pemasukan (25%)
+                      </p>
+                      <p className="font-bold text-emerald-700">
+                        +{formatRupiah(cancelBreakdown.retainedFee)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-amber-800">
+                        Dikembalikan (Refund)
+                      </p>
+                      <p className="font-bold text-amber-800">
+                        {formatRupiah(cancelBreakdown.refundAmount)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-[10.5px] leading-relaxed text-red-700">
+                    Potongan selalu 25% dari total harga sewa. Sisanya dikembalikan ke penyewa dan riwayat transaksi tetap tersimpan.
+                  </p>
                 </div>
               )}
             </div>

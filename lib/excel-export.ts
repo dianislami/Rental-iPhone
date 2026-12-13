@@ -1,6 +1,9 @@
 import {
   Branch,
   CustomerSurveyRecord,
+  extractRentalFine,
+  getRentalCancellationBreakdown,
+  getRentalRecognizedIncome,
   RentalTransaction,
 } from "@/lib/admin-types";
 
@@ -490,6 +493,8 @@ export function exportTransactionsToExcel(options: {
     "Total Bayar (Rp)",
     "DP (Rp)",
     "Sisa Bayar (Rp)",
+    "Denda (Rp)",
+    "Pemasukan Diakui (Rp)",
     "Status Pembayaran",
     "Status Sewa",
     "Lokasi Penggunaan",
@@ -528,6 +533,8 @@ export function exportTransactionsToExcel(options: {
   let totalRevenue = 0;
   let totalDp = 0;
   let totalRemaining = 0;
+  let totalFine = 0;
+  let totalRecognizedIncome = 0;
 
   rentals.forEach((r, idx) => {
     const isAlt = idx % 2 === 1;
@@ -540,18 +547,27 @@ export function exportTransactionsToExcel(options: {
       r.branches?.nama_cabang || branchObj?.nama_cabang || "-";
     const totalVal = Number(r.total_bayar) || 0;
     const dpVal = Number(r.dp) || 0;
-    const sisaVal =
-      r.status_pembayaran === "lunas"
-        ? 0
-        : r.sisa_bayar !== undefined
-        ? Number(r.sisa_bayar) || 0
-        : Math.max(0, totalVal - dpVal);
+    const { fineAmount, cleanCatatan } = extractRentalFine(r);
+    const recognizedIncome = getRentalRecognizedIncome(r);
+    const isCancelled = r.status_sewa === "dibatalkan";
+    const cancelInfo = isCancelled
+      ? getRentalCancellationBreakdown(r)
+      : null;
+    const sisaVal = isCancelled
+      ? 0
+      : r.status_pembayaran === "lunas"
+      ? 0
+      : r.sisa_bayar !== undefined
+      ? Number(r.sisa_bayar) || 0
+      : Math.max(0, totalVal - dpVal);
 
-    if (r.status_sewa !== "dibatalkan") {
+    if (!isCancelled) {
       totalRevenue += totalVal;
       totalDp += dpVal;
       totalRemaining += sisaVal;
     }
+    totalFine += fineAmount;
+    totalRecognizedIncome += recognizedIncome;
 
     const ambilStr = `${r.tanggal_pengambilan || "-"} ${
       r.jam_pengambilan ? r.jam_pengambilan.slice(0, 5) : ""
@@ -559,6 +575,16 @@ export function exportTransactionsToExcel(options: {
     const kembaliStr = `${r.tanggal_pengembalian || "-"} ${
       r.jam_pengembalian ? r.jam_pengembalian.slice(0, 5) : ""
     }`.trim();
+
+    const cancelSummaryNote =
+      cancelInfo && cancelInfo.paidAmount > 0
+        ? `Potongan batal 25%: Rp ${cancelInfo.retainedFee.toLocaleString(
+            "id-ID"
+          )}, Refund: Rp ${cancelInfo.refundAmount.toLocaleString("id-ID")}`
+        : "";
+    const catatanFinal = [cancelSummaryNote, cleanCatatan]
+      .filter(Boolean)
+      .join(" | ");
 
     txRows.push({
       height: 21,
@@ -577,6 +603,8 @@ export function exportTransactionsToExcel(options: {
         { value: totalVal, type: "Number", styleId: currStyle },
         { value: dpVal, type: "Number", styleId: currStyle },
         { value: sisaVal, type: "Number", styleId: currStyle },
+        { value: fineAmount, type: "Number", styleId: currStyle },
+        { value: recognizedIncome, type: "Number", styleId: currStyle },
         {
           value: formatPaymentStatusLabel(r.status_pembayaran),
           styleId: centerStyle,
@@ -587,23 +615,25 @@ export function exportTransactionsToExcel(options: {
         },
         { value: r.lokasi_penggunaan || "-", styleId: cellStyle },
         { value: r.jaminan || "-", styleId: cellStyle },
-        { value: r.catatan || "-", styleId: cellStyle },
+        { value: catatanFinal || "-", styleId: cellStyle },
       ],
     });
   });
 
-  // Total summary row (excluding cancelled)
+  // Total summary row (including fines & 25% cancellation fees)
   txRows.push({
     height: 24,
     cells: [
       {
-        value: "TOTAL TRANSAKSI AKTIF (TIDAK TERMASUK DIBATALKAN)",
+        value: "TOTAL KESELURUHAN (TERMASUK DENDA & POTONGAN BATAL 25%)",
         styleId: "TotalLabel",
         mergeAcross: 10,
       },
       { value: totalRevenue, type: "Number", styleId: "TotalCurrency" },
       { value: totalDp, type: "Number", styleId: "TotalCurrency" },
       { value: totalRemaining, type: "Number", styleId: "TotalCurrency" },
+      { value: totalFine, type: "Number", styleId: "TotalCurrency" },
+      { value: totalRecognizedIncome, type: "Number", styleId: "TotalCurrency" },
       { value: "", styleId: "TotalLabel", mergeAcross: 4 },
     ],
   });
@@ -684,9 +714,10 @@ export function exportTransactionsToExcel(options: {
     const cancelled = bRentals.filter(
       (r) => r.status_sewa === "dibatalkan"
     ).length;
-    const income = bRentals
-      .filter((r) => r.status_sewa !== "dibatalkan")
-      .reduce((sum, r) => sum + (Number(r.total_bayar) || 0), 0);
+    const income = bRentals.reduce(
+      (sum, r) => sum + getRentalRecognizedIncome(r),
+      0
+    );
 
     grandTotalTx += bRentals.length;
     grandActive += active;
@@ -732,8 +763,8 @@ export function exportTransactionsToExcel(options: {
     {
       name: "Data Transaksi",
       columnWidths: [
-        36, 118, 130, 145, 115, 135, 72, 105, 105, 115, 115, 110, 95, 105, 110,
-        105, 135, 120, 180,
+        36, 118, 130, 145, 115, 135, 72, 105, 105, 115, 115, 110, 95, 105, 95,
+        125, 110, 105, 135, 120, 210,
       ],
       rows: txRows,
     },
