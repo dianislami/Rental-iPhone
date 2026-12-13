@@ -3,7 +3,6 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import {
   AlertTriangleIcon,
@@ -16,11 +15,15 @@ import {
 
 const MIN_PASSWORD_LENGTH = 6;
 
-// Deduplikasi penukaran kode PKCE / token_hash sekali pakai agar aman di React StrictMode
-const recoveryExchangeCache = new Map<
-  string,
-  Promise<{ ok: boolean; errorMessage?: string }>
->();
+interface VerifyResponsePayload {
+  ok: boolean;
+  email?: string;
+  message?: string;
+  supabaseError?: string;
+}
+
+// Deduplikasi request verifikasi recovery sekali pakai agar aman di React StrictMode
+const recoveryVerifyCache = new Map<string, Promise<VerifyResponsePayload>>();
 
 function getAdminLoginDestination(withResetSuccess = false): string {
   const suffix = withResetSuccess ? "?reset=success" : "";
@@ -41,73 +44,69 @@ function parseUrlHashParams(): URLSearchParams {
   return new URLSearchParams(raw);
 }
 
-function mapRecoveryErrorMessage(
+function mapRedirectErrorMessage(
   errorCode?: string | null,
   errorDesc?: string | null
 ): string {
   const combined = `${errorCode || ""} ${errorDesc || ""}`.toLowerCase();
 
-  if (
-    combined.includes("expired") ||
-    combined.includes("otp_expired") ||
-    combined.includes("invalid")
-  ) {
-    return "Tautan reset password sudah kedaluwarsa atau sudah pernah digunakan. Silakan minta tautan reset baru.";
+  if (combined.includes("otp_expired") || combined.includes("expired")) {
+    return "Tautan reset password sudah kedaluwarsa. Silakan minta tautan reset baru.";
   }
 
-  if (combined.includes("code verifier") || combined.includes("pkce")) {
-    return "Tautan reset password harus dibuka pada browser yang sama saat Anda mengirim permintaan, atau tautan sudah kedaluwarsa. Silakan minta tautan baru.";
+  if (combined.includes("access_denied")) {
+    return "Akses tautan pemulihan ditolak atau tautan sudah pernah digunakan. Silakan minta tautan reset baru.";
   }
 
-  return "Tautan pemulihan password tidak valid atau sudah kedaluwarsa. Silakan minta tautan reset baru.";
+  return "Tautan pemulihan password tidak valid. Silakan minta tautan reset baru.";
 }
 
-function exchangeCodeOnce(
-  code: string
-): Promise<{ ok: boolean; errorMessage?: string }> {
-  const cacheKey = `code:${code}`;
-  const cached = recoveryExchangeCache.get(cacheKey);
+function verifyRecoveryOnce(
+  cacheKey: string,
+  payload: Record<string, string>
+): Promise<VerifyResponsePayload> {
+  const cached = recoveryVerifyCache.get(cacheKey);
   if (cached) return cached;
 
-  const task = (async () => {
-    const supabase = createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (error) {
+  const task = (async (): Promise<VerifyResponsePayload> => {
+    try {
+      const res = await fetch("/api/auth/reset-password/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify(payload),
+      });
+
+      const json = await res.json().catch(() => null);
+
+      if (!res.ok || !json?.success) {
+        return {
+          ok: false,
+          message:
+            json?.message ||
+            "Sesi pemulihan tidak valid atau sudah kedaluwarsa. Silakan minta tautan reset baru.",
+          supabaseError:
+            typeof json?.supabaseError === "string"
+              ? json.supabaseError
+              : undefined,
+        };
+      }
+
+      return {
+        ok: true,
+        email: json.data?.email || "",
+      };
+    } catch {
       return {
         ok: false,
-        errorMessage: mapRecoveryErrorMessage(error.code, error.message),
+        message:
+          "Gagal terhubung ke server saat memverifikasi tautan pemulihan. Periksa koneksi internet Anda.",
       };
     }
-    return { ok: true };
   })();
 
-  recoveryExchangeCache.set(cacheKey, task);
-  return task;
-}
-
-function verifyTokenHashOnce(
-  tokenHash: string
-): Promise<{ ok: boolean; errorMessage?: string }> {
-  const cacheKey = `hash:${tokenHash}`;
-  const cached = recoveryExchangeCache.get(cacheKey);
-  if (cached) return cached;
-
-  const task = (async () => {
-    const supabase = createClient();
-    const { error } = await supabase.auth.verifyOtp({
-      token_hash: tokenHash,
-      type: "recovery",
-    });
-    if (error) {
-      return {
-        ok: false,
-        errorMessage: mapRecoveryErrorMessage(error.code, error.message),
-      };
-    }
-    return { ok: true };
-  })();
-
-  recoveryExchangeCache.set(cacheKey, task);
+  recoveryVerifyCache.set(cacheKey, task);
   return task;
 }
 
@@ -121,6 +120,7 @@ function ResetPasswordContent() {
   const [stageError, setStageError] = useState<string>(
     "Tautan reset password tidak valid atau sudah kedaluwarsa."
   );
+  const [stageErrorDetail, setStageErrorDetail] = useState<string | null>(null);
   const [verifiedEmail, setVerifiedEmail] = useState<string>("");
 
   const [password, setPassword] = useState("");
@@ -128,9 +128,11 @@ function ResetPasswordContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formErrorDetail, setFormErrorDetail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const codeParam = searchParams.get("code");
+  const flowIdParam = searchParams.get("sb_flow_id");
   const tokenHashParam = searchParams.get("token_hash");
   const typeParam = searchParams.get("type");
   const queryError = searchParams.get("error");
@@ -149,108 +151,71 @@ function ResetPasswordContent() {
       // 1. Tangani error langsung dari Supabase redirect (misal otp_expired / access_denied)
       if (queryError || queryErrorCode || hashError || hashErrorCode) {
         if (!active) return;
-        setStageError(
-          mapRecoveryErrorMessage(
-            queryErrorCode || hashErrorCode || queryError || hashError,
-            queryErrorDescription || hashErrorDesc
-          )
+        const rawCode =
+          queryErrorCode || hashErrorCode || queryError || hashError || "";
+        const rawDesc = queryErrorDescription || hashErrorDesc || "";
+        setStageError(mapRedirectErrorMessage(rawCode, rawDesc));
+        setStageErrorDetail(
+          rawDesc ? `${rawCode}: ${rawDesc}` : rawCode || null
         );
         setStage("invalid");
         return;
       }
 
-      // 2. Tangani PKCE recovery code menggunakan exchangeCodeForSession()
+      // 2. Kumpulkan parameter recovery dari URL (PKCE code, token_hash, atau hash fragment)
+      //    dan jalankan pertukaran SATU KALI di server tanpa memicu detectSessionInUrl di browser.
+      const payload: Record<string, string> = {};
+      let cacheKey = "session-check";
+      let hasUrlRecoveryParams = false;
+
       if (codeParam) {
-        const result = await exchangeCodeOnce(codeParam);
-        if (!active) return;
-
-        if (!result.ok) {
-          setStageError(
-            result.errorMessage ||
-              "Tautan reset password sudah kedaluwarsa atau tidak valid."
-          );
-          setStage("invalid");
-          return;
-        }
-
-        if (typeof window !== "undefined") {
-          window.history.replaceState(null, "", "/reset-password");
-        }
+        payload.code = codeParam;
+        if (flowIdParam) payload.flowId = flowIdParam;
+        cacheKey = `code:${codeParam}`;
+        hasUrlRecoveryParams = true;
       } else if (tokenHashParam && typeParam === "recovery") {
-        // 3. Fallback jika template email memakai token_hash + type=recovery
-        const result = await verifyTokenHashOnce(tokenHashParam);
-        if (!active) return;
-
-        if (!result.ok) {
-          setStageError(
-            result.errorMessage ||
-              "Tautan reset password sudah kedaluwarsa atau tidak valid."
-          );
-          setStage("invalid");
-          return;
-        }
-
-        if (typeof window !== "undefined") {
-          window.history.replaceState(null, "", "/reset-password");
-        }
+        payload.tokenHash = tokenHashParam;
+        payload.type = "recovery";
+        cacheKey = `token_hash:${tokenHashParam}`;
+        hasUrlRecoveryParams = true;
       } else {
-        // 4. Fallback implicit hash fragment (#access_token=...&refresh_token=...&type=recovery)
         const accessToken = hashParams.get("access_token");
         const refreshToken = hashParams.get("refresh_token");
         const hashType = hashParams.get("type");
-
         if (accessToken && refreshToken && hashType === "recovery") {
-          const supabase = createClient();
-          const { error: setSessionError } = await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
-          if (!active) return;
-
-          if (setSessionError) {
-            setStageError(
-              mapRecoveryErrorMessage(
-                setSessionError.code,
-                setSessionError.message
-              )
-            );
-            setStage("invalid");
-            return;
-          }
-
-          if (typeof window !== "undefined") {
-            window.history.replaceState(null, "", "/reset-password");
-          }
+          payload.accessToken = accessToken;
+          payload.refreshToken = refreshToken;
+          payload.type = "recovery";
+          cacheKey = `hash:${hashType}:${accessToken.slice(0, 12)}`;
+          hasUrlRecoveryParams = true;
         }
       }
 
-      // 5. Validasi sesi recovery & hak akses admin di server
-      try {
-        const res = await fetch("/api/auth/reset-password", {
-          method: "GET",
-          cache: "no-store",
-        });
-        const json = await res.json().catch(() => null);
-        if (!active) return;
+      const result = await verifyRecoveryOnce(cacheKey, payload);
+      if (!active) return;
 
-        if (!res.ok || !json?.success) {
-          setStageError(
-            json?.message ||
-              "Sesi pemulihan tidak valid atau sudah kedaluwarsa. Silakan minta tautan reset baru."
-          );
-          setStage("invalid");
-          return;
+      if (!result.ok) {
+        // Jika gagal saat session-check tanpa param, hapus cache agar retry/refresh bekerja bersih
+        if (!hasUrlRecoveryParams) {
+          recoveryVerifyCache.delete(cacheKey);
         }
-
-        setVerifiedEmail(json.data?.email || "");
-        setStage("ready");
-      } catch {
-        if (!active) return;
         setStageError(
-          "Gagal memverifikasi sesi pemulihan ke server. Periksa koneksi internet Anda."
+          result.message ||
+            "Tautan reset password sudah kedaluwarsa atau tidak valid."
         );
+        setStageErrorDetail(result.supabaseError || null);
         setStage("invalid");
+        return;
       }
+
+      // 3. Bersihkan parameter recovery dari address bar setelah cookie sesi recovery tersimpan
+      if (hasUrlRecoveryParams && typeof window !== "undefined") {
+        window.history.replaceState(null, "", "/reset-password");
+      }
+
+      setVerifiedEmail(result.email || "");
+      setStageErrorDetail(null);
+      setStage("ready");
     }
 
     validateRecoveryFlow();
@@ -260,6 +225,7 @@ function ResetPasswordContent() {
     };
   }, [
     codeParam,
+    flowIdParam,
     tokenHashParam,
     typeParam,
     queryError,
@@ -280,6 +246,7 @@ function ResetPasswordContent() {
 
     if (!password || !confirmPassword) {
       setFormError("Password baru dan konfirmasi password wajib diisi.");
+      setFormErrorDetail(null);
       return;
     }
 
@@ -287,27 +254,34 @@ function ResetPasswordContent() {
       setFormError(
         `Password baru minimal terdiri dari ${MIN_PASSWORD_LENGTH} karakter.`
       );
+      setFormErrorDetail(null);
       return;
     }
 
     if (password !== confirmPassword) {
       setFormError("Konfirmasi password tidak cocok dengan password baru.");
+      setFormErrorDetail(null);
       return;
     }
 
     setSubmitting(true);
     setFormError(null);
+    setFormErrorDetail(null);
 
     try {
       const res = await fetch("/api/auth/reset-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ password, confirmPassword }),
       });
 
       const json = await res.json().catch(() => null);
 
       if (!res.ok || !json?.success) {
+        const errDetail =
+          typeof json?.supabaseError === "string" ? json.supabaseError : null;
+
         if (
           res.status === 401 ||
           res.status === 403 ||
@@ -319,6 +293,7 @@ function ResetPasswordContent() {
             json?.message ||
               "Sesi pemulihan sudah kedaluwarsa. Silakan minta tautan reset baru."
           );
+          setStageErrorDetail(errDetail);
           setStage("invalid");
           return;
         }
@@ -326,20 +301,16 @@ function ResetPasswordContent() {
         setFormError(
           json?.message || "Gagal memperbarui password. Silakan coba lagi."
         );
+        setFormErrorDetail(errDetail);
         return;
       }
 
-      // Pastikan state browser client juga bersih dari sesi recovery
-      try {
-        const supabase = createClient();
-        await supabase.auth.signOut();
-      } catch {
-        // Sesi server sudah diakhiri oleh endpoint POST /api/auth/reset-password
-      }
-
+      // Bersihkan cache verifikasi di memori setelah sesi recovery diakhiri oleh server
+      recoveryVerifyCache.clear();
       setStage("success");
     } catch {
       setFormError("Gagal terhubung ke server. Silakan coba lagi.");
+      setFormErrorDetail(null);
     } finally {
       setSubmitting(false);
     }
@@ -402,9 +373,16 @@ function ResetPasswordContent() {
 
         {stage === "invalid" && (
           <div className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-2xl bg-red-50 border border-red-200 px-4 py-3.5 text-[12.5px] text-red-700 leading-relaxed">
-              <AlertTriangleIcon className="h-4.5 w-4.5 shrink-0 mt-0.5" />
-              <span>{stageError}</span>
+            <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3.5 text-[12.5px] text-red-700 leading-relaxed space-y-2">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangleIcon className="h-4.5 w-4.5 shrink-0 mt-0.5" />
+                <span>{stageError}</span>
+              </div>
+              {stageErrorDetail && (
+                <p className="rounded-xl bg-white border border-red-200 px-3 py-1.5 text-[11px] font-mono text-red-700 break-words">
+                  Detail Supabase: {stageErrorDetail}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-2.5">
@@ -456,9 +434,16 @@ function ResetPasswordContent() {
             )}
 
             {formError && (
-              <div className="flex items-start gap-2.5 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700">
-                <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{formError}</span>
+              <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700 space-y-1.5">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+                {formErrorDetail && (
+                  <p className="rounded-xl bg-white border border-red-200 px-3 py-1.5 text-[11px] font-mono text-red-700 break-words">
+                    Detail Supabase: {formErrorDetail}
+                  </p>
+                )}
               </div>
             )}
 
@@ -483,7 +468,10 @@ function ResetPasswordContent() {
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
-                      if (formError) setFormError(null);
+                      if (formError) {
+                        setFormError(null);
+                        setFormErrorDetail(null);
+                      }
                     }}
                     placeholder="Minimal 6 karakter"
                     className="w-full rounded-2xl bg-[#F5F5F7] pl-10 pr-11 py-3 text-[13.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"
@@ -544,7 +532,10 @@ function ResetPasswordContent() {
                     value={confirmPassword}
                     onChange={(e) => {
                       setConfirmPassword(e.target.value);
-                      if (formError) setFormError(null);
+                      if (formError) {
+                        setFormError(null);
+                        setFormErrorDetail(null);
+                      }
                     }}
                     placeholder="Ulangi password baru"
                     className="w-full rounded-2xl bg-[#F5F5F7] pl-10 pr-11 py-3 text-[13.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"

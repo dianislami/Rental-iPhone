@@ -1124,17 +1124,9 @@ function AdminConsoleContent() {
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-[12px] font-semibold text-[#1D1D1F]">
-                  Kata Sandi
-                </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-[12px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-colors"
-                >
-                  Lupa Password?
-                </Link>
-              </div>
+              <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
+                Kata Sandi
+              </label>
               <input
                 type="password"
                 required
@@ -1143,6 +1135,14 @@ function AdminConsoleContent() {
                 placeholder="••••••••"
                 className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-3 text-[13.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"
               />
+              <div className="mt-1.5 flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="text-[12px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-colors"
+                >
+                  Lupa Password?
+                </Link>
+              </div>
             </div>
 
             <button

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/Icons";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESEND_COOLDOWN_SECONDS = 15;
 
 function getAdminLoginDestination(): string {
   if (
@@ -27,29 +28,45 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [cooldownSec, setCooldownSec] = useState<number>(0);
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownSec]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitting || cooldownSec > 0) return;
+
     const trimmed = email.trim().toLowerCase();
 
     if (!trimmed) {
       setErrorMsg("Alamat email wajib diisi.");
+      setErrorDetail(null);
       return;
     }
 
     if (!EMAIL_REGEX.test(trimmed)) {
       setErrorMsg("Format alamat email tidak valid.");
+      setErrorDetail(null);
       return;
     }
 
     setSubmitting(true);
     setErrorMsg(null);
+    setErrorDetail(null);
 
     try {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
         body: JSON.stringify({ email: trimmed }),
       });
 
@@ -60,15 +77,23 @@ export default function ForgotPasswordPage() {
           json?.message ||
             "Gagal memproses permintaan reset password. Silakan coba lagi."
         );
+        setErrorDetail(
+          typeof json?.supabaseError === "string" ? json.supabaseError : null
+        );
+        if (res.status === 429) {
+          setCooldownSec(10);
+        }
         return;
       }
 
+      setCooldownSec(RESEND_COOLDOWN_SECONDS);
       setSuccessMsg(
         json.message ||
           "Jika email tersebut terdaftar sebagai akun admin, tautan reset password telah dikirim. Silakan periksa kotak masuk atau folder spam Anda."
       );
     } catch {
       setErrorMsg("Gagal terhubung ke server. Periksa koneksi internet Anda.");
+      setErrorDetail(null);
     } finally {
       setSubmitting(false);
     }
@@ -108,9 +133,16 @@ export default function ForgotPasswordPage() {
         </div>
 
         {errorMsg && (
-          <div className="flex items-start gap-2.5 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700">
-            <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{errorMsg}</span>
+          <div className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700 space-y-1.5">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangleIcon className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+            {errorDetail && (
+              <p className="rounded-xl bg-white border border-red-200 px-3 py-1.5 text-[11px] font-mono text-red-700 break-words">
+                Detail Supabase: {errorDetail}
+              </p>
+            )}
           </div>
         )}
 
@@ -124,15 +156,20 @@ export default function ForgotPasswordPage() {
             </div>
 
             <div className="rounded-2xl bg-[#F5F5F7] border border-[#D2D2D7]/60 px-4 py-3 text-[11.5px] text-[#6E6E73] space-y-1.5 leading-relaxed">
-              <p className="font-semibold text-[#1D1D1F]">Petunjuk:</p>
+              <p className="font-semibold text-[#1D1D1F]">Petunjuk Penting:</p>
               <ul className="list-disc pl-4 space-y-1">
                 <li>
-                  Buka tautan reset password dari email pada browser ini agar
-                  verifikasi sesi berjalan lancar.
+                  Buka tautan reset password dari email pada{" "}
+                  <strong>browser yang sama ini</strong> agar cookie PKCE
+                  terverifikasi.
                 </li>
                 <li>
-                  Jika email tidak masuk dalam beberapa menit, periksa folder{" "}
-                  <strong>Spam</strong> atau <strong>Promosi</strong>.
+                  Gunakan tautan dari <strong>email terbaru</strong> jika Anda
+                  meminta reset lebih dari satu kali.
+                </li>
+                <li>
+                  Jika email belum masuk, periksa folder <strong>Spam</strong>{" "}
+                  atau <strong>Promosi</strong>.
                 </li>
               </ul>
             </div>
@@ -140,13 +177,17 @@ export default function ForgotPasswordPage() {
             <div className="flex flex-col gap-2.5 pt-1">
               <button
                 type="button"
+                disabled={cooldownSec > 0}
                 onClick={() => {
                   setSuccessMsg(null);
                   setErrorMsg(null);
+                  setErrorDetail(null);
                 }}
-                className="w-full rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] py-3 text-[13px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-all cursor-pointer"
+                className="w-full rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] disabled:opacity-50 py-3 text-[13px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-all cursor-pointer disabled:cursor-not-allowed"
               >
-                Kirim Ulang ke Email Lain
+                {cooldownSec > 0
+                  ? `Kirim Ulang Tersedia dalam ${cooldownSec} dtk`
+                  : "Kirim Ulang / Ganti Email"}
               </button>
 
               <Link
@@ -179,7 +220,10 @@ export default function ForgotPasswordPage() {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
+                    if (errorMsg) {
+                      setErrorMsg(null);
+                      setErrorDetail(null);
+                    }
                   }}
                   placeholder="admin@sewaiphone.id"
                   className="w-full rounded-2xl bg-[#F5F5F7] pl-10 pr-4 py-3 text-[13.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none transition-all"
@@ -189,11 +233,13 @@ export default function ForgotPasswordPage() {
 
             <button
               type="submit"
-              disabled={submitting}
-              className="w-full rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-50 py-3.5 text-[13.5px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all cursor-pointer"
+              disabled={submitting || cooldownSec > 0}
+              className="w-full rounded-full bg-[#0071E3] hover:bg-[#0077ED] disabled:opacity-50 py-3.5 text-[13.5px] font-semibold text-white shadow-md shadow-[#0071E3]/25 transition-all cursor-pointer disabled:cursor-not-allowed"
             >
               {submitting
                 ? "Mengirim Tautan Reset..."
+                : cooldownSec > 0
+                ? `Tunggu ${cooldownSec} detik...`
                 : "Kirim Tautan Reset Password"}
             </button>
 

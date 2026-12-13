@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createRouteHandlerSupabaseClient } from "@/lib/supabase/route-client";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabase = await createClient();
+    const { supabase, applyCookies } = createRouteHandlerSupabaseClient(request);
     const redirectTo = resolveResetPasswordRedirectUrl(request);
 
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -95,33 +95,50 @@ export async function POST(request: NextRequest) {
       if (
         errorStatus === 429 ||
         errorCode === "over_email_send_rate_limit" ||
-        error.message.toLowerCase().includes("rate limit")
+        error.message.toLowerCase().includes("rate limit") ||
+        error.message.toLowerCase().includes("only request this after")
       ) {
+        // Sengaja TIDAK memanggil applyCookies() agar cookie PKCE verifier dari
+        // permintaan sebelumnya yang masih valid tidak ikut terhapus oleh catch-block SDK.
         return NextResponse.json(
           {
             success: false,
+            code: errorCode || "over_email_send_rate_limit",
+            supabaseError: error.message,
             message:
-              "Terlalu banyak permintaan reset password. Silakan tunggu beberapa menit sebelum mencoba lagi.",
+              "Terlalu banyak permintaan reset password dalam waktu singkat. Silakan tunggu beberapa detik sebelum mencoba lagi.",
           },
           { status: 429 }
         );
       }
 
-      // Log di server tanpa membocorkan apakah akun terdaftar atau tidak ke client
+      // Log metadata aman di server tanpa membocorkan status akun ke client
       console.error("FORGOT PASSWORD SUPABASE ERROR:", {
         status: errorStatus,
         code: errorCode,
         message: error.message,
       });
+
+      // Jangan hapus PKCE cookie yang ada jika panggilan gagal
+      return NextResponse.json(
+        {
+          success: true,
+          message: NEUTRAL_SUCCESS_MESSAGE,
+        },
+        { status: 200 }
+      );
     }
 
-    return NextResponse.json(
+    // Pastikan cookie PKCE code-verifier secara eksplisit dikirim lewat Set-Cookie ke browser
+    const response = NextResponse.json(
       {
         success: true,
         message: NEUTRAL_SUCCESS_MESSAGE,
       },
       { status: 200 }
     );
+
+    return applyCookies(response);
   } catch (error) {
     console.error("FORGOT PASSWORD API ERROR:", error);
 
