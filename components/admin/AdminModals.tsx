@@ -2242,6 +2242,45 @@ function RentalModalInner({
   >(initDefaults.statusSewa);
   const [catatan, setCatatan] = useState(initDefaults.catatan);
 
+  const originalVariantObj = useMemo(
+    () =>
+      initialRental
+        ? priceVariants.find((v) => v.id === initialRental.price_variant_id) ||
+          null
+        : null,
+    [initialRental, priceVariants]
+  );
+
+  const originalDealTotal = initialRental
+    ? Number(initialRental.total_bayar) || 0
+    : 0;
+
+  const originalDealName =
+    initialRental?.price_variants?.nama_varian ||
+    originalVariantObj?.nama_varian ||
+    "Paket Awal";
+
+  const hasOriginalPriceChanged = Boolean(
+    initialRental &&
+      iphoneId === initialRental.iphone_id &&
+      (!originalVariantObj ||
+        !originalVariantObj.is_active ||
+        getEffectivePrice(originalVariantObj) !== originalDealTotal)
+  );
+
+  const [useOriginalDeal, setUseOriginalDeal] = useState<boolean>(() => {
+    if (!initialRental) return false;
+    const origVar =
+      priceVariants.find((v) => v.id === initialRental.price_variant_id) ||
+      null;
+    const origTotal = Number(initialRental.total_bayar) || 0;
+    return (
+      !origVar ||
+      !origVar.is_active ||
+      getEffectivePrice(origVar) !== origTotal
+    );
+  });
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeSuggestField, setActiveSuggestField] = useState<
@@ -2313,7 +2352,9 @@ function RentalModalInner({
   const variantsForSelectedUnit = priceVariants.filter(
     (v) =>
       v.iphone_id === iphoneId &&
-      (v.is_active || v.id === initialRental?.price_variant_id)
+      (hasOriginalPriceChanged
+        ? v.is_active
+        : v.is_active || v.id === initialRental?.price_variant_id)
   );
 
   function applyAutoReturn(
@@ -2338,6 +2379,7 @@ function RentalModalInner({
 
   function handleBranchChange(newBranchId: string) {
     setBranchId(newBranchId);
+    setUseOriginalDeal(false);
     const unitsInBranch = iphones.filter(
       (u) => u.branch_id === newBranchId && u.status === "aktif"
     );
@@ -2362,6 +2404,7 @@ function RentalModalInner({
 
   function handleUnitChange(newUnitId: string) {
     setIphoneId(newUnitId);
+    setUseOriginalDeal(false);
     const matchedUnit = iphones.find((u) => u.id === newUnitId);
     if (matchedUnit && matchedUnit.branch_id !== branchId) {
       setBranchId(matchedUnit.branch_id);
@@ -2379,7 +2422,31 @@ function RentalModalInner({
     }
   }
 
+  function handleSelectOriginalDeal() {
+    if (!initialRental) return;
+    setUseOriginalDeal(true);
+    setPriceVariantId(initialRental.price_variant_id);
+    setTotalBayar(String(initialRental.total_bayar));
+    setDp(String(initialRental.dp));
+    const origPickupTime = (initialRental.jam_pengambilan || "14:00").slice(
+      0,
+      5
+    );
+    if (
+      tanggalPengambilan === initialRental.tanggal_pengambilan &&
+      jamPengambilan === origPickupTime
+    ) {
+      setTanggalPengembalian(initialRental.tanggal_pengembalian);
+      setJamPengembalian(
+        (initialRental.jam_pengembalian || "14:00").slice(0, 5)
+      );
+    } else if (originalVariantObj) {
+      applyAutoReturn(originalVariantObj);
+    }
+  }
+
   function handleVariantSelect(v: PriceVariant) {
+    setUseOriginalDeal(false);
     setPriceVariantId(v.id);
     const price = getEffectivePrice(v);
     setTotalBayar(String(price));
@@ -2823,30 +2890,87 @@ function RentalModalInner({
                 <label className="block text-[11.5px] font-semibold text-[#1D1D1F] mb-1.5">
                   Varian Paket Sewa <span className="text-[#0071E3]">*</span>
                 </label>
-                {variantsForSelectedUnit.length === 0 ? (
+                {variantsForSelectedUnit.length === 0 &&
+                !hasOriginalPriceChanged ? (
                   <p className="rounded-xl bg-amber-50 p-2.5 text-[11.5px] text-amber-800">
                     Unit ini belum memiliki varian harga aktif. Tambahkan varian
                     harga di menu Cabang &amp; Unit terlebih dahulu.
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {variantsForSelectedUnit.map((v) => {
-                      const active = priceVariantId === v.id;
-                      return (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-2">
+                      {/* Pertinggal Varian Harga Deal Awal (khusus jika harga di katalog sudah berubah / diarsipkan) */}
+                      {hasOriginalPriceChanged && initialRental && (
                         <button
-                          key={v.id}
                           type="button"
-                          onClick={() => handleVariantSelect(v)}
-                          className={`rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all cursor-pointer ${
-                            active
-                              ? "bg-[#0071E3] text-white shadow-xs"
-                              : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF]"
+                          onClick={handleSelectOriginalDeal}
+                          title="Kembalikan ke harga deal awal saat transaksi ini dibuat"
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all cursor-pointer border ${
+                            useOriginalDeal
+                              ? "bg-amber-600 text-white border-amber-600 shadow-xs"
+                              : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
                           }`}
                         >
-                          {v.nama_varian} ({formatRupiah(getEffectivePrice(v))})
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                              useOriginalDeal
+                                ? "bg-white/20 text-white"
+                                : "bg-amber-100 text-amber-800 border border-amber-200"
+                            }`}
+                          >
+                            Deal Awal
+                          </span>
+                          <span>
+                            {originalDealName} ({formatRupiah(originalDealTotal)}
+                            )
+                          </span>
                         </button>
-                      );
-                    })}
+                      )}
+
+                      {variantsForSelectedUnit.map((v) => {
+                        const active =
+                          !useOriginalDeal && priceVariantId === v.id;
+                        const isUpdatedSameVariant =
+                          hasOriginalPriceChanged &&
+                          v.id === initialRental?.price_variant_id;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => handleVariantSelect(v)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[12px] font-semibold transition-all cursor-pointer ${
+                              active
+                                ? "bg-[#0071E3] text-white shadow-xs"
+                                : "bg-[#F5F5F7] text-[#1D1D1F] hover:bg-[#E8F2FF]"
+                            }`}
+                          >
+                            <span>
+                              {v.nama_varian} (
+                              {formatRupiah(getEffectivePrice(v))})
+                            </span>
+                            {isUpdatedSameVariant && (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                                  active
+                                    ? "bg-white/20 text-white"
+                                    : "bg-[#E8F2FF] text-[#0071E3]"
+                                }`}
+                              >
+                                Harga Baru
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {hasOriginalPriceChanged && (
+                      <p className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[10.5px] leading-relaxed text-amber-800">
+                        {useOriginalDeal
+                          ? "Harga varian di katalog sudah berubah. Transaksi ini tetap mempertahankan Harga Deal Awal."
+                          : "Saat ini menggunakan tarif katalog terbaru."}
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
