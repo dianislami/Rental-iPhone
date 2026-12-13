@@ -7,6 +7,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { IphoneVisual } from "@/components/public/IphoneVisual";
 import { AdminDropdown } from "@/components/ui/AdminDropdown";
@@ -1090,6 +1091,16 @@ function AdminConsoleContent() {
             </p>
           </div>
 
+          {searchParams.get("reset") === "success" && !loginError && (
+            <div className="flex items-center justify-center gap-2 rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-[12.5px] text-emerald-700 text-center">
+              <CheckCircleIcon className="h-4 w-4 shrink-0" />
+              <span>
+                Password berhasil diperbarui. Silakan masuk dengan password baru
+                Anda.
+              </span>
+            </div>
+          )}
+
           {loginError && (
             <div className="flex items-center justify-center gap-2 rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-[12.5px] text-red-700 text-center">
               <AlertTriangleIcon className="h-4 w-4 shrink-0" />
@@ -1113,9 +1124,17 @@ function AdminConsoleContent() {
             </div>
 
             <div>
-              <label className="block text-[12px] font-semibold text-[#1D1D1F] mb-1.5">
-                Kata Sandi
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[12px] font-semibold text-[#1D1D1F]">
+                  Kata Sandi
+                </label>
+                <Link
+                  href="/forgot-password"
+                  className="text-[12px] font-semibold text-[#0071E3] hover:text-[#0077ED] transition-colors"
+                >
+                  Lupa Password?
+                </Link>
+              </div>
               <input
                 type="password"
                 required
