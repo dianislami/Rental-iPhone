@@ -32,12 +32,14 @@ export default function HomePage() {
   const [featuredGroups, setFeaturedGroups] = useState<CatalogUnitGroup[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  /* Disembunyikan sementara (Ulasan Pelanggan)
   const [activeTestimonialIdx, setActiveTestimonialIdx] = useState<number>(1);
   const [testimonialDragX, setTestimonialDragX] = useState<number>(0);
   const [testimonialSlideDir, setTestimonialSlideDir] = useState<1 | -1>(1);
   const testimonialTouchStartX = useRef<number | null>(null);
   const testimonialTouchStartY = useRef<number | null>(null);
   const testimonialIsHorizontalDrag = useRef<boolean>(false);
+  */
 
   const [reachedFeaturedEnd, setReachedFeaturedEnd] = useState<boolean>(false);
   const featuredScrollRef = useRef<HTMLDivElement | null>(null);
@@ -220,6 +222,7 @@ export default function HomePage() {
     },
   ];
 
+  /* Disembunyikan sementara (Ulasan Pelanggan)
   const testimonials = [
     {
       quote:
@@ -243,6 +246,7 @@ export default function HomePage() {
       initials: "RM",
     },
   ];
+  */
 
   return (
     <div className="relative flex flex-col">
@@ -954,7 +958,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 6. CERITA PELANGGAN */}
+      {/* 6. CERITA PELANGGAN — Disembunyikan sementara
       <section className="bg-white py-16 sm:py-24">
         <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="max-w-6xl text-left space-y-2 mb-12">
@@ -966,7 +970,7 @@ export default function HomePage() {
             </h2>
           </div>
 
-          {/* Mobile: Interactive 3D Coverflow Carousel (Cards Physically Slide Left/Right) */}
+          // Mobile: Interactive 3D Coverflow Carousel (Cards Physically Slide Left/Right)
           <div className="md:hidden" data-no-reveal>
             <div
               className="relative mx-auto h-[305px] w-full max-w-[390px] select-none touch-pan-y overflow-visible"
@@ -1133,7 +1137,7 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* Smooth Carousel Controls & Pill Indicators */}
+            // Smooth Carousel Controls & Pill Indicators
             <div className="mt-3 flex flex-col items-center gap-2">
               <div className="flex items-center justify-center gap-3">
                 <button
@@ -1217,7 +1221,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          {/* Desktop: 3-Column Grid */}
+          // Desktop: 3-Column Grid
           <div className="hidden md:grid gap-6 md:grid-cols-3">
             {testimonials.map((t) => (
               <div
@@ -1257,6 +1261,7 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+      */}
 
       {/* 7. BOTTOM CTA CARD */}
       <section className="bg-[#F5F5F7] py-14 sm:py-20 border-t border-[#D2D2D7]/50">

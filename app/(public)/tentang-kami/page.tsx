@@ -138,10 +138,9 @@ export default function TentangKamiPage() {
       icon: <StoreIcon className="h-4.5 w-4.5" />,
     },
     {
-      value: "4.9",
-      suffix: "/ 5.0",
-      title: "Kepuasan Pelanggan",
-      desc: "Berdasarkan ulasan pelanggan terverifikasi",
+      value: "24/7",
+      title: "Layanan & Booking",
+      desc: "Reservasi fleksibel kapan saja dari mana saja",
       icon: <StarIcon className="h-4.5 w-4.5" />,
     },
   ];
@@ -176,7 +175,7 @@ export default function TentangKamiPage() {
           <div className="mx-auto max-w-3xl text-center space-y-4">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#D2D2D7]/80 px-4 py-1 text-[10.5px] font-bold uppercase tracking-widest text-[#0071E3] shadow-2xs">
               <SparklesIcon className="h-3.5 w-3.5 text-[#0071E3]" />
-              <span>TENTANG SEWA IPHONE • SEJAK 2021</span>
+              <span>TENTANG SEWA IPHONE • SEJAK 2025</span>
             </span>
 
             <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-[#1D1D1F] leading-[1.12]">
@@ -203,11 +202,6 @@ export default function TentangKamiPage() {
                     <span className="text-xl sm:text-3xl lg:text-[34px] font-bold tracking-tight text-[#0071E3] leading-tight">
                       {s.value}
                     </span>
-                    {s.suffix && (
-                      <span className="text-[11px] sm:text-sm font-semibold text-[#86868B]">
-                        {s.suffix}
-                      </span>
-                    )}
                   </div>
                   <span className="flex h-7 w-7 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-[#E8F2FF] text-[#0071E3]">
                     {s.icon}
@@ -239,7 +233,7 @@ export default function TentangKamiPage() {
               </h2>
               <p className="text-[13.5px] leading-relaxed text-[#6E6E73]">
                 {" "}<strong className="font-semibold text-[#1D1D1F]">Sewa iPhone</strong>{" "}
-                hadir sejak 2021 di Banda Aceh sebagai layanan penyewaan iPhone untuk berbagai kebutuhan.
+                hadir sejak 2025 di Banda Aceh sebagai layanan penyewaan iPhone untuk berbagai kebutuhan.
                 Kami ingin memberikan pilihan bagi siapa saja yang ingin menggunakan iPhone tanpa harus membelinya,
                 baik untuk membuat konten, liburan, dokumentasi acara, maupun keperluan lainnya.
               </p>
