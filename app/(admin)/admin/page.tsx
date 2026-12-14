@@ -22,6 +22,7 @@ import {
   AlertTriangleIcon,
   BatteryIcon,
   CalendarIcon,
+  CameraIcon,
   ChatBubbleIcon,
   CheckCircleIcon,
   ClipboardListIcon,
@@ -67,9 +68,12 @@ import {
   getRentalRecognizedIncome,
   getRentalRemainingInfo,
   IphoneUnit,
+  normalizeProofAttachments,
   PriceVariant,
+  ProofAttachment,
   RentalTransaction,
 } from "@/lib/admin-types";
+import { ProofGalleryModal } from "@/components/admin/ProofUploadField";
 import {
   BranchModal,
   ExpenseModal,
@@ -207,6 +211,11 @@ function AdminConsoleContent() {
   const [cloningUnit, setCloningUnit] = useState<IphoneUnit | null>(null);
   const [viewingCatalogUnit, setViewingCatalogUnit] =
     useState<IphoneUnit | null>(null);
+  const [viewingRentalProofs, setViewingRentalProofs] = useState<{
+    title: string;
+    subtitle: string;
+    proofs: ProofAttachment[];
+  } | null>(null);
 
   const [rentalModalOpen, setRentalModalOpen] = useState(false);
   const [editingRental, setEditingRental] = useState<RentalTransaction | null>(
@@ -2544,7 +2553,7 @@ function AdminConsoleContent() {
                   <button
                     type="button"
                     disabled={filteredRentals.length === 0}
-                    onClick={() => {
+                    onClick={async () => {
                       const activeBranchObj = branches.find(
                         (b) => b.id === txBranchFilter
                       );
@@ -2556,7 +2565,8 @@ function AdminConsoleContent() {
                             "Cabang";
                       const statusSuffix =
                         txStatusFilter !== "all" ? ` (${txStatusFilter})` : "";
-                      exportTransactionsToExcel({
+                      showToast("Menyiapkan file Excel & tautan bukti...");
+                      await exportTransactionsToExcel({
                         rentals: filteredRentals,
                         branches:
                           txBranchFilter === "all"
@@ -2866,6 +2876,10 @@ function AdminConsoleContent() {
                                     r.status_sewa === "dibatalkan"
                                       ? getRentalCancellationBreakdown(r)
                                       : null;
+                                  const rentalProofs = normalizeProofAttachments(
+                                    r.bukti_pembayaran,
+                                    "rental-proofs"
+                                  );
                                   return (
                                     <>
                                       <p className="font-bold text-[#1D1D1F]">
@@ -2894,11 +2908,37 @@ function AdminConsoleContent() {
                                           </span>
                                         </p>
                                       )}
-                                      {fineAmount > 0 && (
-                                        <span className="mt-1 inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                          + Denda {formatRupiah(fineAmount)}
-                                        </span>
-                                      )}
+                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        {fineAmount > 0 && (
+                                          <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                            + Denda {formatRupiah(fineAmount)}
+                                          </span>
+                                        )}
+                                        {rentalProofs.length > 0 && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setViewingRentalProofs({
+                                                title: `Bukti Pembayaran — ${
+                                                  r.customers?.nama || "Penyewa"
+                                                }`,
+                                                subtitle: `${
+                                                  r.iphones?.nama_unit || "Unit"
+                                                } • ${formatRupiah(
+                                                  r.total_bayar
+                                                )} (${r.status_pembayaran.toUpperCase()})`,
+                                                proofs: rentalProofs,
+                                              })
+                                            }
+                                            className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2 py-0.5 text-[10px] font-bold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                                          >
+                                            <CameraIcon className="h-3 w-3" />
+                                            <span>
+                                              {rentalProofs.length} Bukti
+                                            </span>
+                                          </button>
+                                        )}
+                                      </div>
                                     </>
                                   );
                                 })()}
@@ -3552,6 +3592,15 @@ function AdminConsoleContent() {
         unit={viewingCatalogUnit}
         variants={priceVariants}
         onClose={() => setViewingCatalogUnit(null)}
+      />
+
+      <ProofGalleryModal
+        open={Boolean(viewingRentalProofs)}
+        title={viewingRentalProofs?.title || "Bukti Pembayaran"}
+        subtitle={viewingRentalProofs?.subtitle}
+        bucket="rental-proofs"
+        proofs={viewingRentalProofs?.proofs || []}
+        onClose={() => setViewingRentalProofs(null)}
       />
 
       <ConfirmActionModal

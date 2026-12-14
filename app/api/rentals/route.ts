@@ -7,6 +7,7 @@ import {
   normalizeIndonesianPhone,
   validateWhatsAppNumber,
 } from "@/lib/public-data";
+import { sanitizeProofAttachmentsPayload } from "@/lib/supabase/proof-storage";
 
 // ============================================
 // GET: Mengambil seluruh data transaksi rental
@@ -300,6 +301,7 @@ export async function POST(request: NextRequest) {
       "catatan",
       "chat_conversation_id",
       "status_sewa",
+      "bukti_pembayaran",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -576,6 +578,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // 9d. Validasi bukti_pembayaran (opsional, JSONB array metadata gambar) sebelum RPC
+    const proofCheck = sanitizeProofAttachmentsPayload(
+      body.bukti_pembayaran,
+      "rental-proofs"
+    );
+    if (!proofCheck.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: proofCheck.message,
+        },
+        { status: 400 }
+      );
+    }
+
     // 10. Membuat transaksi melalui PostgreSQL RPC
     const { data, error } = await supabase.rpc(
       "create_rental_transaction",
@@ -687,22 +704,36 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 10b. Jika admin memilih status awal "sedang_disewa", perbarui langsung setelah dibuat
+    // 10b. Jika admin memilih status awal "sedang_disewa" atau melampirkan bukti pembayaran, perbarui langsung setelah dibuat
     let finalRental = data.rental;
+    const postCreateUpdates: Record<string, unknown> = {};
     if (
       requestedStatusSewa === "sedang_disewa" &&
       data?.rental?.id &&
       data.rental.status_sewa !== "sedang_disewa"
     ) {
-      const { data: updatedRental, error: statusError } = await supabase
+      postCreateUpdates.status_sewa = "sedang_disewa";
+    }
+    if (
+      Object.hasOwn(body, "bukti_pembayaran") &&
+      data?.rental?.id &&
+      proofCheck.data.length > 0
+    ) {
+      postCreateUpdates.bukti_pembayaran = proofCheck.data;
+    }
+
+    if (data?.rental?.id && Object.keys(postCreateUpdates).length > 0) {
+      const { data: updatedRental, error: postUpdateError } = await supabase
         .from("rentals")
-        .update({ status_sewa: "sedang_disewa" })
+        .update(postCreateUpdates)
         .eq("id", data.rental.id)
         .select("*")
         .single();
 
-      if (!statusError && updatedRental) {
+      if (!postUpdateError && updatedRental) {
         finalRental = updatedRental;
+      } else if (postUpdateError) {
+        console.error("POST-CREATE RENTAL UPDATE ERROR:", postUpdateError);
       }
     }
 

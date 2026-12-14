@@ -16,6 +16,62 @@ export interface CustomerRecord {
   created_at?: string;
 }
 
+export type ProofBucket = "rental-proofs" | "expense-proofs";
+
+export interface ProofAttachment {
+  path: string;
+  bucket: ProofBucket;
+  name: string;
+  mime_type: string;
+  size: number;
+  uploaded_at: string;
+}
+
+export function normalizeProofAttachments(
+  raw: unknown,
+  defaultBucket: ProofBucket
+): ProofAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const results: ProofAttachment[] = [];
+  const seen = new Set<string>();
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const path = typeof obj.path === "string" ? obj.path.trim() : "";
+    if (!path || path.includes("..") || seen.has(path)) continue;
+    seen.add(path);
+
+    const bucket: ProofBucket =
+      obj.bucket === "rental-proofs" || obj.bucket === "expense-proofs"
+        ? obj.bucket
+        : defaultBucket;
+
+    results.push({
+      path,
+      bucket,
+      name:
+        typeof obj.name === "string" && obj.name.trim()
+          ? obj.name.trim()
+          : path.split("/").pop() || "bukti.jpg",
+      mime_type:
+        typeof obj.mime_type === "string" && obj.mime_type.trim()
+          ? obj.mime_type.trim()
+          : "image/jpeg",
+      size:
+        typeof obj.size === "number" && Number.isFinite(obj.size) && obj.size >= 0
+          ? Math.round(obj.size)
+          : 0,
+      uploaded_at:
+        typeof obj.uploaded_at === "string" && obj.uploaded_at.trim()
+          ? obj.uploaded_at.trim()
+          : "",
+    });
+  }
+
+  return results;
+}
+
 export interface RentalTransaction {
   id: string;
   customer_id: string;
@@ -36,6 +92,7 @@ export interface RentalTransaction {
   jaminan?: string | null;
   catatan?: string | null;
   denda?: number | null;
+  bukti_pembayaran?: ProofAttachment[] | null;
   created_at: string;
   customers?: {
     id: string;
@@ -72,6 +129,7 @@ export interface ExpenseRecord {
   nominal: number;
   tanggal: string;
   keterangan: string | null;
+  bukti_pengeluaran?: ProofAttachment[] | null;
   created_at: string;
   branches?: {
     id: string;

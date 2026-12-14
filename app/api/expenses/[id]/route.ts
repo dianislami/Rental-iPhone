@@ -2,6 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { normalizeProofAttachments, type ProofAttachment } from "@/lib/admin-types";
+import {
+  removeProofFiles,
+  sanitizeProofAttachmentsPayload,
+} from "@/lib/supabase/proof-storage";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -189,6 +194,7 @@ export async function PATCH(
       "nominal",
       "tanggal",
       "keterangan",
+      "bukti_pengeluaran",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -280,13 +286,34 @@ export async function PATCH(
       );
     }
 
+    // 8b. Validasi bukti_pengeluaran jika dikirim
+    const hasProofUpdate = Object.hasOwn(body, "bukti_pengeluaran");
+    let sanitizedProofs: ProofAttachment[] | undefined;
+
+    if (hasProofUpdate) {
+      const proofCheck = sanitizeProofAttachmentsPayload(
+        body.bukti_pengeluaran,
+        "expense-proofs"
+      );
+      if (!proofCheck.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: proofCheck.message,
+          },
+          { status: 400 }
+        );
+      }
+      sanitizedProofs = proofCheck.data;
+    }
+
     const supabase = await createClient();
 
-    // 9. Memeriksa keberadaan pengeluaran
+    // 9. Memeriksa keberadaan pengeluaran (serta daftar bukti lama untuk cleanup Storage)
     const { data: existingExpense, error: searchError } =
       await supabase
         .from("expenses")
-        .select("id")
+        .select("id, bukti_pengeluaran")
         .eq("id", id)
         .maybeSingle();
 
@@ -318,6 +345,7 @@ export async function PATCH(
       nominal?: number;
       tanggal?: string;
       keterangan?: string | null;
+      bukti_pengeluaran?: ProofAttachment[];
     } = {};
 
     if (Object.hasOwn(body, "branch_id")) {
@@ -337,6 +365,10 @@ export async function PATCH(
         body.keterangan === null
           ? null
           : body.keterangan.trim() || null;
+    }
+
+    if (hasProofUpdate && sanitizedProofs !== undefined) {
+      updateData.bukti_pengeluaran = sanitizedProofs;
     }
 
     // 11. Memperbarui data
@@ -374,6 +406,19 @@ export async function PATCH(
         },
         { status: 500 }
       );
+    }
+
+    // 11b. Hapus file bukti yang dibuang dari Storage setelah DB berhasil diperbarui
+    if (hasProofUpdate && sanitizedProofs !== undefined) {
+      const oldPaths = normalizeProofAttachments(
+        existingExpense.bukti_pengeluaran,
+        "expense-proofs"
+      ).map((p) => p.path);
+      const keptPathSet = new Set(sanitizedProofs.map((p) => p.path));
+      const removedPaths = oldPaths.filter((p) => !keptPathSet.has(p));
+      if (removedPaths.length > 0) {
+        await removeProofFiles(supabase, "expense-proofs", removedPaths);
+      }
     }
 
     return NextResponse.json(
@@ -436,11 +481,11 @@ export async function DELETE(
 
     const supabase = await createClient();
 
-    // 3. Memeriksa keberadaan data
+    // 3. Memeriksa keberadaan data (serta file bukti untuk dibersihkan dari Storage)
     const { data: existingExpense, error: searchError } =
       await supabase
         .from("expenses")
-        .select("id")
+        .select("id, bukti_pengeluaran")
         .eq("id", id)
         .maybeSingle();
 
@@ -482,6 +527,15 @@ export async function DELETE(
         },
         { status: 500 }
       );
+    }
+
+    // 4b. Bersihkan seluruh gambar bukti pengeluaran terkait dari bucket expense-proofs
+    const storedPaths = normalizeProofAttachments(
+      existingExpense.bukti_pengeluaran,
+      "expense-proofs"
+    ).map((p) => p.path);
+    if (storedPaths.length > 0) {
+      await removeProofFiles(supabase, "expense-proofs", storedPaths);
     }
 
     return NextResponse.json(

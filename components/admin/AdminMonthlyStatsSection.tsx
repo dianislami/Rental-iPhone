@@ -25,6 +25,8 @@ interface AdminMonthlyStatsSectionProps {
   branches: Branch[];
   rentals: RentalTransaction[];
   expenses: ExpenseRecord[];
+  /** Opsional: bila diisi (misal dari filter atas tab Keuangan), cakupan cabang mengikuti filter halaman */
+  externalBranchId?: string;
 }
 
 const MONTH_NAMES_ID = [
@@ -117,10 +119,12 @@ export function AdminMonthlyStatsSection({
   branches,
   rentals,
   expenses,
+  externalBranchId,
 }: AdminMonthlyStatsSectionProps) {
   const currentMonthKey = useClientMonthKey();
   const [selectedMonth, setSelectedMonth] = useState<string>("");
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const effectiveBranchId = externalBranchId ?? selectedBranchId;
 
   // Build available month options (12 recent months + all months appearing in DB)
   const monthOptions = useMemo(() => {
@@ -154,18 +158,18 @@ export function AdminMonthlyStatsSection({
   // Filter by branch
   const scopedRentals = useMemo(
     () =>
-      selectedBranchId === "all"
+      effectiveBranchId === "all"
         ? rentals
-        : rentals.filter((r) => r.branch_id === selectedBranchId),
-    [rentals, selectedBranchId]
+        : rentals.filter((r) => r.branch_id === effectiveBranchId),
+    [rentals, effectiveBranchId]
   );
 
   const scopedExpenses = useMemo(
     () =>
-      selectedBranchId === "all"
+      effectiveBranchId === "all"
         ? expenses
-        : expenses.filter((e) => e.branch_id === selectedBranchId),
-    [expenses, selectedBranchId]
+        : expenses.filter((e) => e.branch_id === effectiveBranchId),
+    [expenses, effectiveBranchId]
   );
 
   // Helper to compute monthly summary
@@ -278,9 +282,9 @@ export function AdminMonthlyStatsSection({
   // Branch breakdown for selected month (always across all branches if all, or scoped branch)
   const branchBreakdown = useMemo(() => {
     const targetBranches =
-      selectedBranchId === "all"
+      effectiveBranchId === "all"
         ? branches
-        : branches.filter((b) => b.id === selectedBranchId);
+        : branches.filter((b) => b.id === effectiveBranchId);
 
     const rows = targetBranches.map((b) => {
       const bRentals = rentals.filter(
@@ -313,7 +317,7 @@ export function AdminMonthlyStatsSection({
 
     rows.sort((a, b) => b.income - a.income);
     return rows;
-  }, [branches, rentals, expenses, activeMonth, selectedBranchId]);
+  }, [branches, rentals, expenses, activeMonth, effectiveBranchId]);
 
   // Top rented iPhone units & popular duration variants in selected month
   const { topUnits, topVariants } = useMemo(() => {
@@ -372,23 +376,25 @@ export function AdminMonthlyStatsSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Branch Scope Dropdown */}
-          <AdminDropdown
-            variant="pill"
-            align="right"
-            value={selectedBranchId}
-            onChange={setSelectedBranchId}
-            icon={<StoreIcon className="h-3.5 w-3.5" />}
-            className="admin-pill-white [&>button]:bg-white"
-            options={[
-              { value: "all", label: "Semua Cabang" },
-              ...branches.map((b) => ({
-                value: b.id,
-                label: b.kota,
-              })),
-            ]}
-            placeholder="Cabang"
-          />
+          {/* Branch Scope Dropdown (tampil mandiri saat tidak dikontrol filter atas halaman) */}
+          {externalBranchId === undefined && (
+            <AdminDropdown
+              variant="pill"
+              align="right"
+              value={selectedBranchId}
+              onChange={setSelectedBranchId}
+              icon={<StoreIcon className="h-3.5 w-3.5" />}
+              className="admin-pill-white [&>button]:bg-white"
+              options={[
+                { value: "all", label: "Semua Cabang" },
+                ...branches.map((b) => ({
+                  value: b.id,
+                  label: b.kota,
+                })),
+              ]}
+              placeholder="Cabang"
+            />
+          )}
 
           {/* Month Stepper + Dropdown */}
           <div className="inline-flex items-center gap-1.5">

@@ -4,14 +4,56 @@ import {
   extractRentalFine,
   getRentalCancellationBreakdown,
   getRentalRecognizedIncome,
+  normalizeProofAttachments,
+  ProofAttachment,
+  ProofBucket,
   RentalTransaction,
 } from "@/lib/admin-types";
+
+const EXCEL_PROOF_URL_EXPIRES_SECONDS = 7 * 24 * 60 * 60; // 7 hari
+
+async function fetchProofSignedUrlMap(
+  bucket: ProofBucket,
+  paths: string[]
+): Promise<Record<string, string>> {
+  const uniquePaths = Array.from(
+    new Set(paths.map((p) => p.trim()).filter(Boolean))
+  );
+  if (uniquePaths.length === 0) return {};
+
+  const urlMap: Record<string, string> = {};
+  const chunkSize = 50;
+
+  for (let i = 0; i < uniquePaths.length; i += chunkSize) {
+    const batch = uniquePaths.slice(i, i + chunkSize);
+    try {
+      const res = await fetch("/api/proofs/signed-urls", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bucket,
+          paths: batch,
+          expiresIn: EXCEL_PROOF_URL_EXPIRES_SECONDS,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success && json.urls) {
+        Object.assign(urlMap, json.urls);
+      }
+    } catch {
+      // Lanjutkan ekspor meski sebagian signed URL gagal diambil
+    }
+  }
+
+  return urlMap;
+}
 
 interface ExcelCell {
   value: string | number;
   type?: "String" | "Number";
   styleId?: string;
   mergeAcross?: number;
+  hyperlink?: string;
 }
 
 interface ExcelWorksheet {
@@ -98,6 +140,8 @@ const STYLE_INDEX_MAP: Record<string, number> = {
   TotalCurrency: 11,
   TotalNumber: 12,
   SectionHeader: 13,
+  Link: 14,
+  LinkAlt: 15,
 };
 
 function colIndexToLetter(zeroBasedCol: number): string {
@@ -114,7 +158,7 @@ function colIndexToLetter(zeroBasedCol: number): string {
 function buildStylesXml(): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="7">
+  <fonts count="8">
     <font><sz val="10"/><color rgb="FF1D1D1F"/><name val="Calibri"/></font>
     <font><b/><sz val="14"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
     <font><i/><sz val="10"/><color rgb="FF6E6E73"/><name val="Calibri"/></font>
@@ -122,6 +166,7 @@ function buildStylesXml(): string {
     <font><b/><sz val="10"/><color rgb="FF1D1D1F"/><name val="Calibri"/></font>
     <font><b/><sz val="10"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
     <font><b/><sz val="11"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
+    <font><u/><sz val="10"/><color rgb="FF0071E3"/><name val="Calibri"/></font>
   </fonts>
   <fills count="5">
     <fill><patternFill patternType="none"/></fill>
@@ -156,7 +201,7 @@ function buildStylesXml(): string {
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="14">
+  <cellXfs count="16">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf>
     <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
     <xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
@@ -171,6 +216,8 @@ function buildStylesXml(): string {
     <xf numFmtId="3" fontId="5" fillId="4" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
     <xf numFmtId="0" fontId="5" fillId="4" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
     <xf numFmtId="0" fontId="6" fillId="4" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="0" borderId="2" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="7" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
@@ -178,7 +225,10 @@ function buildStylesXml(): string {
 </styleSheet>`;
 }
 
-function buildWorksheetXml(sheet: ExcelWorksheet): string {
+function buildWorksheetXml(sheet: ExcelWorksheet): {
+  xml: string;
+  relsXml: string | null;
+} {
   const colsXml =
     sheet.columnWidths.length > 0
       ? `<cols>${sheet.columnWidths
@@ -190,6 +240,7 @@ function buildWorksheetXml(sheet: ExcelWorksheet): string {
       : "";
 
   const merges: string[] = [];
+  const hyperlinks: Array<{ ref: string; rId: string; url: string }> = [];
   const rowsXml = sheet.rows
     .map((row, rIdx) => {
       const rowNum = rIdx + 1;
@@ -223,6 +274,18 @@ function buildWorksheetXml(sheet: ExcelWorksheet): string {
           );
         }
 
+        if (
+          cell.hyperlink &&
+          /^https?:\/\//i.test(cell.hyperlink.trim())
+        ) {
+          const rId = `rId${hyperlinks.length + 1}`;
+          hyperlinks.push({
+            ref,
+            rId,
+            url: cell.hyperlink.trim(),
+          });
+        }
+
         const span =
           cell.mergeAcross && cell.mergeAcross > 0 ? cell.mergeAcross : 0;
         if (span > 0) {
@@ -249,12 +312,37 @@ function buildWorksheetXml(sheet: ExcelWorksheet): string {
       ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>`
       : "";
 
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  const hyperlinksXml =
+    hyperlinks.length > 0
+      ? `<hyperlinks>${hyperlinks
+          .map((h) => `<hyperlink ref="${h.ref}" r:id="${h.rId}"/>`)
+          .join("")}</hyperlinks>`
+      : "";
+
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   ${colsXml}
   <sheetData>${rowsXml}</sheetData>
   ${mergeXml}
+  ${hyperlinksXml}
 </worksheet>`;
+
+  const relsXml =
+    hyperlinks.length > 0
+      ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${hyperlinks
+  .map(
+    (h) =>
+      `  <Relationship Id="${h.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(
+        h.url
+      )}" TargetMode="External"/>`
+  )
+  .join("\n")}
+</Relationships>`
+      : null;
+
+  return { xml, relsXml };
 }
 
 // CRC-32 table for standard PKZIP entries
@@ -436,11 +524,21 @@ ${normalizedSheets
     { name: "xl/workbook.xml", content: workbookXml },
     { name: "xl/_rels/workbook.xml.rels", content: workbookRelsXml },
     { name: "xl/styles.xml", content: buildStylesXml() },
-    ...normalizedSheets.map((s) => ({
-      name: `xl/worksheets/sheet${s.sheetId}.xml`,
-      content: buildWorksheetXml(s),
-    })),
   ];
+
+  for (const s of normalizedSheets) {
+    const built = buildWorksheetXml(s);
+    zipEntries.push({
+      name: `xl/worksheets/sheet${s.sheetId}.xml`,
+      content: built.xml,
+    });
+    if (built.relsXml) {
+      zipEntries.push({
+        name: `xl/worksheets/_rels/sheet${s.sheetId}.xml.rels`,
+        content: built.relsXml,
+      });
+    }
+  }
 
   return buildZipArchive(zipEntries);
 }
@@ -470,13 +568,25 @@ function getTodayFilenameStamp(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function exportTransactionsToExcel(options: {
+export async function exportTransactionsToExcel(options: {
   rentals: RentalTransaction[];
   branches: Branch[];
   filterLabel?: string;
 }) {
   const { rentals, branches, filterLabel = "Semua Cabang" } = options;
   const exportedAt = formatDateTimeId(new Date().toISOString());
+
+  // Ambil Signed URL berlaku 7 hari untuk seluruh bukti pembayaran transaksi
+  const allRentalProofPaths: string[] = [];
+  rentals.forEach((r) => {
+    normalizeProofAttachments(r.bukti_pembayaran, "rental-proofs").forEach(
+      (p) => allRentalProofPaths.push(p.path)
+    );
+  });
+  const signedUrlMap = await fetchProofSignedUrlMap(
+    "rental-proofs",
+    allRentalProofPaths
+  );
 
   const headers = [
     "No",
@@ -500,6 +610,7 @@ export function exportTransactionsToExcel(options: {
     "Lokasi Penggunaan",
     "Jaminan",
     "Catatan",
+    "Bukti Pembayaran (Link 7 Hari)",
   ];
 
   const txRows: ExcelWorksheet["rows"] = [
@@ -530,6 +641,18 @@ export function exportTransactionsToExcel(options: {
     },
   ];
 
+  const proofAttachmentRows: Array<{
+    txNo: number;
+    createdAt: string;
+    branchName: string;
+    customerName: string;
+    unitName: string;
+    proofIndex: number;
+    totalProofs: number;
+    fileName: string;
+    signedUrl: string;
+  }> = [];
+
   let totalRevenue = 0;
   let totalDp = 0;
   let totalRemaining = 0;
@@ -541,6 +664,7 @@ export function exportTransactionsToExcel(options: {
     const cellStyle = isAlt ? "CellAlt" : "Cell";
     const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
     const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+    const linkStyle = isAlt ? "LinkAlt" : "Link";
 
     const branchObj = branches.find((b) => b.id === r.branch_id);
     const branchName =
@@ -586,6 +710,44 @@ export function exportTransactionsToExcel(options: {
       .filter(Boolean)
       .join(" | ");
 
+    const proofs = normalizeProofAttachments(
+      r.bukti_pembayaran,
+      "rental-proofs"
+    );
+    const resolvedUrls = proofs
+      .map((p) => ({ proof: p, url: signedUrlMap[p.path] || "" }))
+      .filter((item) => Boolean(item.url));
+
+    resolvedUrls.forEach((item, pIdx) => {
+      proofAttachmentRows.push({
+        txNo: idx + 1,
+        createdAt: formatDateTimeId(r.created_at),
+        branchName,
+        customerName: r.customers?.nama || "-",
+        unitName: r.iphones?.nama_unit || "-",
+        proofIndex: pIdx + 1,
+        totalProofs: resolvedUrls.length,
+        fileName: item.proof.name,
+        signedUrl: item.url,
+      });
+    });
+
+    const firstUrl = resolvedUrls[0]?.url;
+    const proofCell: ExcelCell =
+      resolvedUrls.length === 0
+        ? { value: "-", styleId: centerStyle }
+        : resolvedUrls.length === 1
+        ? {
+            value: "Buka Bukti (1 Gambar)",
+            styleId: linkStyle,
+            hyperlink: firstUrl,
+          }
+        : {
+            value: `Buka Bukti 1 (Total ${resolvedUrls.length} — lihat sheet Lampiran Bukti)`,
+            styleId: linkStyle,
+            hyperlink: firstUrl,
+          };
+
     txRows.push({
       height: 21,
       cells: [
@@ -616,6 +778,7 @@ export function exportTransactionsToExcel(options: {
         { value: r.lokasi_penggunaan || "-", styleId: cellStyle },
         { value: r.jaminan || "-", styleId: cellStyle },
         { value: catatanFinal || "-", styleId: cellStyle },
+        proofCell,
       ],
     });
   });
@@ -634,7 +797,7 @@ export function exportTransactionsToExcel(options: {
       { value: totalRemaining, type: "Number", styleId: "TotalCurrency" },
       { value: totalFine, type: "Number", styleId: "TotalCurrency" },
       { value: totalRecognizedIncome, type: "Number", styleId: "TotalCurrency" },
-      { value: "", styleId: "TotalLabel", mergeAcross: 4 },
+      { value: "", styleId: "TotalLabel", mergeAcross: 5 },
     ],
   });
 
@@ -759,12 +922,12 @@ export function exportTransactionsToExcel(options: {
     ],
   });
 
-  const xlsxBytes = buildXlsxBytes([
+  const sheetsToBuild: ExcelWorksheet[] = [
     {
       name: "Data Transaksi",
       columnWidths: [
         36, 118, 130, 145, 115, 135, 72, 105, 105, 115, 115, 110, 95, 105, 95,
-        125, 110, 105, 135, 120, 210,
+        125, 110, 105, 135, 120, 210, 195,
       ],
       rows: txRows,
     },
@@ -773,7 +936,89 @@ export function exportTransactionsToExcel(options: {
       columnWidths: [155, 120, 95, 95, 90, 85, 90, 135],
       rows: summaryRows,
     },
-  ]);
+  ];
+
+  if (proofAttachmentRows.length > 0) {
+    const proofHeaders = [
+      "No",
+      "No. Transaksi",
+      "Tanggal Input",
+      "Cabang",
+      "Pelanggan",
+      "Unit iPhone",
+      "Bukti Ke-",
+      "Nama File",
+      "Tautan Bukti (Klik)",
+      "URL Akses (Berlaku 7 Hari)",
+    ];
+    const proofSheetRows: ExcelWorksheet["rows"] = [
+      {
+        height: 24,
+        cells: [
+          {
+            value: "LAMPIRAN LINK BUKTI PEMBAYARAN TRANSAKSI",
+            styleId: "Title",
+            mergeAcross: proofHeaders.length - 1,
+          },
+        ],
+      },
+      {
+        height: 18,
+        cells: [
+          {
+            value: `Total Lampiran: ${proofAttachmentRows.length} gambar • Tautan Signed URL berlaku 7 hari sejak diekspor (${exportedAt})`,
+            styleId: "Subtitle",
+            mergeAcross: proofHeaders.length - 1,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 24,
+        cells: proofHeaders.map((h) => ({ value: h, styleId: "Header" })),
+      },
+      ...proofAttachmentRows.map((row, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const linkStyle = isAlt ? "LinkAlt" : "Link";
+        return {
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number" as const, styleId: centerStyle },
+            { value: `#${row.txNo}`, styleId: centerStyle },
+            { value: row.createdAt, styleId: cellStyle },
+            { value: row.branchName, styleId: cellStyle },
+            { value: row.customerName, styleId: cellStyle },
+            { value: row.unitName, styleId: cellStyle },
+            {
+              value: `${row.proofIndex} / ${row.totalProofs}`,
+              styleId: centerStyle,
+            },
+            { value: row.fileName, styleId: cellStyle },
+            {
+              value: `Buka Bukti #${row.proofIndex}`,
+              styleId: linkStyle,
+              hyperlink: row.signedUrl,
+            },
+            {
+              value: row.signedUrl,
+              styleId: linkStyle,
+              hyperlink: row.signedUrl,
+            },
+          ],
+        };
+      }),
+    ];
+
+    sheetsToBuild.push({
+      name: "Lampiran Bukti",
+      columnWidths: [36, 85, 118, 130, 140, 130, 75, 160, 135, 290],
+      rows: proofSheetRows,
+    });
+  }
+
+  const xlsxBytes = buildXlsxBytes(sheetsToBuild);
 
   const safeSlug = filterLabel
     .replace(/[^a-zA-Z0-9]+/g, "-")
@@ -987,14 +1232,35 @@ export interface CashflowExportEntry {
   type: "income" | "expense";
   amount: number;
   runningBalance: number;
+  proofs?: ProofAttachment[];
+  proofBucket?: ProofBucket;
 }
 
-export function exportCashflowToExcel(options: {
+export async function exportCashflowToExcel(options: {
   entries: CashflowExportEntry[];
   filterLabel?: string;
 }) {
   const { entries, filterLabel = "Semua Cabang" } = options;
   const exportedAt = formatDateTimeId(new Date().toISOString());
+
+  // Ambil Signed URL berlaku 7 hari untuk seluruh bukti pemasukan & pengeluaran
+  const rentalPaths: string[] = [];
+  const expensePaths: string[] = [];
+  entries.forEach((item) => {
+    const bucket: ProofBucket =
+      item.proofBucket ||
+      (item.type === "income" ? "rental-proofs" : "expense-proofs");
+    const list = normalizeProofAttachments(item.proofs, bucket);
+    list.forEach((p) => {
+      if (bucket === "rental-proofs") rentalPaths.push(p.path);
+      else expensePaths.push(p.path);
+    });
+  });
+
+  const [rentalUrlMap, expenseUrlMap] = await Promise.all([
+    fetchProofSignedUrlMap("rental-proofs", rentalPaths),
+    fetchProofSignedUrlMap("expense-proofs", expensePaths),
+  ]);
 
   let totalIncome = 0;
   let totalExpense = 0;
@@ -1010,7 +1276,7 @@ export function exportCashflowToExcel(options: {
         {
           value: `LAPORAN ARUS KAS & KEUANGAN (${filterLabel})`,
           styleId: "Title",
-          mergeAcross: 8,
+          mergeAcross: 9,
         },
       ],
     },
@@ -1020,7 +1286,7 @@ export function exportCashflowToExcel(options: {
         {
           value: `Diekspor pada: ${exportedAt} • Total Catatan: ${entries.length}`,
           styleId: "Subtitle",
-          mergeAcross: 8,
+          mergeAcross: 9,
         },
       ],
     },
@@ -1037,15 +1303,68 @@ export function exportCashflowToExcel(options: {
         { value: "Pemasukan (Rp)", styleId: "Header" },
         { value: "Pengeluaran (Rp)", styleId: "Header" },
         { value: "Saldo Akumulasi (Rp)", styleId: "Header" },
+        { value: "Bukti Transaksi / Pengeluaran (Link 7 Hari)", styleId: "Header" },
       ],
     },
   ];
+
+  const proofAttachmentRows: Array<{
+    rowNo: number;
+    dateStr: string;
+    branchName: string;
+    typeLabel: string;
+    title: string;
+    proofIndex: number;
+    totalProofs: number;
+    fileName: string;
+    signedUrl: string;
+  }> = [];
 
   entries.forEach((item, idx) => {
     const isAlt = idx % 2 === 1;
     const cellStyle = isAlt ? "CellAlt" : "Cell";
     const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
     const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+    const linkStyle = isAlt ? "LinkAlt" : "Link";
+
+    const bucket: ProofBucket =
+      item.proofBucket ||
+      (item.type === "income" ? "rental-proofs" : "expense-proofs");
+    const urlMap = bucket === "rental-proofs" ? rentalUrlMap : expenseUrlMap;
+    const proofs = normalizeProofAttachments(item.proofs, bucket);
+    const resolvedUrls = proofs
+      .map((p) => ({ proof: p, url: urlMap[p.path] || "" }))
+      .filter((x) => Boolean(x.url));
+
+    resolvedUrls.forEach((x, pIdx) => {
+      proofAttachmentRows.push({
+        rowNo: idx + 1,
+        dateStr: item.dateStr,
+        branchName: item.branchName,
+        typeLabel: item.type === "income" ? "Pemasukan (Sewa)" : "Pengeluaran",
+        title: item.title,
+        proofIndex: pIdx + 1,
+        totalProofs: resolvedUrls.length,
+        fileName: x.proof.name,
+        signedUrl: x.url,
+      });
+    });
+
+    const firstUrl = resolvedUrls[0]?.url;
+    const proofCell: ExcelCell =
+      resolvedUrls.length === 0
+        ? { value: "-", styleId: centerStyle }
+        : resolvedUrls.length === 1
+        ? {
+            value: "Buka Bukti (1 Gambar)",
+            styleId: linkStyle,
+            hyperlink: firstUrl,
+          }
+        : {
+            value: `Buka Bukti 1 (Total ${resolvedUrls.length} — lihat sheet Lampiran Bukti)`,
+            styleId: linkStyle,
+            hyperlink: firstUrl,
+          };
 
     rows.push({
       height: 22,
@@ -1074,6 +1393,7 @@ export function exportCashflowToExcel(options: {
           type: "Number",
           styleId: currStyle,
         },
+        proofCell,
       ],
     });
   });
@@ -1089,16 +1409,99 @@ export function exportCashflowToExcel(options: {
         type: "Number",
         styleId: "TotalCurrency",
       },
+      { value: "", styleId: "TotalLabel" },
     ],
   });
 
-  const xlsxBytes = buildXlsxBytes([
+  const sheetsToBuild: ExcelWorksheet[] = [
     {
       name: "Buku Kas & Arus Kas",
-      columnWidths: [36, 95, 115, 120, 185, 195, 120, 120, 130],
+      columnWidths: [36, 95, 115, 120, 185, 195, 120, 120, 130, 205],
       rows,
     },
-  ]);
+  ];
+
+  if (proofAttachmentRows.length > 0) {
+    const proofHeaders = [
+      "No",
+      "No. Baris",
+      "Tanggal",
+      "Cabang",
+      "Tipe",
+      "Deskripsi",
+      "Bukti Ke-",
+      "Nama File",
+      "Tautan Bukti (Klik)",
+      "URL Akses (Berlaku 7 Hari)",
+    ];
+    const proofSheetRows: ExcelWorksheet["rows"] = [
+      {
+        height: 24,
+        cells: [
+          {
+            value: "LAMPIRAN LINK BUKTI TRANSAKSI & PENGELUARAN",
+            styleId: "Title",
+            mergeAcross: proofHeaders.length - 1,
+          },
+        ],
+      },
+      {
+        height: 18,
+        cells: [
+          {
+            value: `Total Lampiran: ${proofAttachmentRows.length} gambar • Tautan Signed URL berlaku 7 hari sejak diekspor (${exportedAt})`,
+            styleId: "Subtitle",
+            mergeAcross: proofHeaders.length - 1,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 24,
+        cells: proofHeaders.map((h) => ({ value: h, styleId: "Header" })),
+      },
+      ...proofAttachmentRows.map((row, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const linkStyle = isAlt ? "LinkAlt" : "Link";
+        return {
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number" as const, styleId: centerStyle },
+            { value: `#${row.rowNo}`, styleId: centerStyle },
+            { value: row.dateStr, styleId: centerStyle },
+            { value: row.branchName, styleId: cellStyle },
+            { value: row.typeLabel, styleId: centerStyle },
+            { value: row.title, styleId: cellStyle },
+            {
+              value: `${row.proofIndex} / ${row.totalProofs}`,
+              styleId: centerStyle,
+            },
+            { value: row.fileName, styleId: cellStyle },
+            {
+              value: `Buka Bukti #${row.proofIndex}`,
+              styleId: linkStyle,
+              hyperlink: row.signedUrl,
+            },
+            {
+              value: row.signedUrl,
+              styleId: linkStyle,
+              hyperlink: row.signedUrl,
+            },
+          ],
+        };
+      }),
+    ];
+
+    sheetsToBuild.push({
+      name: "Lampiran Bukti",
+      columnWidths: [36, 75, 95, 115, 120, 185, 75, 160, 135, 290],
+      rows: proofSheetRows,
+    });
+  }
+
+  const xlsxBytes = buildXlsxBytes(sheetsToBuild);
 
   const safeSlug = filterLabel
     .replace(/[^a-zA-Z0-9]+/g, "-")

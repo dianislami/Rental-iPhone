@@ -47,9 +47,17 @@ import {
   extractRentalFine,
   getRentalCancellationBreakdown,
   IphoneUnit,
+  normalizeProofAttachments,
   PriceVariant,
+  ProofAttachment,
   RentalTransaction,
 } from "@/lib/admin-types";
+import {
+  PendingProofFile,
+  ProofUploadField,
+  rollbackUploadedProofFiles,
+  uploadPendingProofFilesWithRollback,
+} from "@/components/admin/ProofUploadField";
 
 // ======================================================
 // 1. MODAL TAMBAH / EDIT CABANG (Reference Image 3)
@@ -2241,6 +2249,23 @@ function RentalModalInner({
     "terjadwal" | "sedang_disewa" | "selesai" | "dibatalkan"
   >(initDefaults.statusSewa);
   const [catatan, setCatatan] = useState(initDefaults.catatan);
+  const [existingProofs, setExistingProofs] = useState<ProofAttachment[]>(() =>
+    normalizeProofAttachments(initialRental?.bukti_pembayaran, "rental-proofs")
+  );
+  const [pendingProofs, setPendingProofs] = useState<PendingProofFile[]>([]);
+  const pendingProofsRef = useRef<PendingProofFile[]>([]);
+
+  useEffect(() => {
+    pendingProofsRef.current = pendingProofs;
+  }, [pendingProofs]);
+
+  useEffect(() => {
+    return () => {
+      pendingProofsRef.current.forEach((pf) => {
+        URL.revokeObjectURL(pf.previewUrl);
+      });
+    };
+  }, []);
 
   const originalVariantObj = useMemo(
     () =>
@@ -2523,7 +2548,31 @@ function RentalModalInner({
     setSaving(true);
     setError(null);
 
+    let newlyUploadedProofs: ProofAttachment[] = [];
+
     try {
+      // 1. Upload seluruh gambar bukti baru ke bucket private rental-proofs (dengan rollback otomatis jika gagal tengah jalan)
+      if (pendingProofs.length > 0) {
+        try {
+          newlyUploadedProofs = await uploadPendingProofFilesWithRollback(
+            "rental-proofs",
+            pendingProofs
+          );
+        } catch (uploadErr) {
+          setError(
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Gagal mengunggah gambar bukti pembayaran."
+          );
+          return;
+        }
+      }
+
+      const finalProofs: ProofAttachment[] = [
+        ...existingProofs,
+        ...newlyUploadedProofs,
+      ];
+
       if (initialRental) {
         const res = await fetch(`/api/rentals/${initialRental.id}`, {
           method: "PATCH",
@@ -2542,10 +2591,17 @@ function RentalModalInner({
             lokasi_penggunaan: lokasiPenggunaan.trim() || null,
             jaminan: jaminan.trim() || null,
             catatan: encodeCatatanWithFine(catatan, numDenda),
+            bukti_pembayaran: finalProofs,
           }),
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
+          if (newlyUploadedProofs.length > 0) {
+            await rollbackUploadedProofFiles(
+              "rental-proofs",
+              newlyUploadedProofs.map((p) => p.path)
+            );
+          }
           setError(json.message || "Gagal memperbarui transaksi rental.");
           return;
         }
@@ -2567,6 +2623,7 @@ function RentalModalInner({
           lokasi_penggunaan: lokasiPenggunaan.trim() || null,
           jaminan: jaminan.trim() || null,
           catatan: encodeCatatanWithFine(catatan, numDenda),
+          bukti_pembayaran: finalProofs,
         };
 
         if (defaultConversationId) {
@@ -2580,6 +2637,12 @@ function RentalModalInner({
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
+          if (newlyUploadedProofs.length > 0) {
+            await rollbackUploadedProofFiles(
+              "rental-proofs",
+              newlyUploadedProofs.map((p) => p.path)
+            );
+          }
           setError(json.message || "Gagal membuat transaksi penyewaan.");
           return;
         }
@@ -2588,6 +2651,12 @@ function RentalModalInner({
       onSaved();
       onClose();
     } catch {
+      if (newlyUploadedProofs.length > 0) {
+        await rollbackUploadedProofFiles(
+          "rental-proofs",
+          newlyUploadedProofs.map((p) => p.path)
+        );
+      }
       setError("Terjadi kesalahan jaringan saat menyimpan transaksi.");
     } finally {
       setSaving(false);
@@ -3311,6 +3380,28 @@ function RentalModalInner({
                 className="w-full rounded-2xl bg-[#F5F5F7] px-4 py-2.5 text-[12.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:ring-3 focus:ring-[#0071E3]/10 focus:outline-none transition-all"
               />
             </div>
+
+            <ProofUploadField
+              bucket="rental-proofs"
+              label="6. BUKTI PEMBAYARAN (TRANSFER / DP / PELUNASAN)"
+              helperText="Unggah bukti transfer DP, pelunasan, atau bukti bayar lainnya"
+              existingProofs={existingProofs}
+              onRemoveExisting={(path) =>
+                setExistingProofs((prev) => prev.filter((p) => p.path !== path))
+              }
+              pendingFiles={pendingProofs}
+              onAddFiles={(newFiles) =>
+                setPendingProofs((prev) => [...prev, ...newFiles])
+              }
+              onRemovePending={(id) => {
+                setPendingProofs((prev) => {
+                  const target = prev.find((f) => f.id === id);
+                  if (target) URL.revokeObjectURL(target.previewUrl);
+                  return prev.filter((f) => f.id !== id);
+                });
+              }}
+              disabled={saving}
+            />
           </div>
         </div>
 
@@ -3407,8 +3498,28 @@ function ExpenseModalInner({
   const [kategori, setKategori] = useState(initExpense.kategori);
   const [deskripsi, setDeskripsi] = useState(initExpense.deskripsi);
   const [nominal, setNominal] = useState(initExpense.nominal);
+  const [existingProofs, setExistingProofs] = useState<ProofAttachment[]>(() =>
+    normalizeProofAttachments(
+      initialExpense?.bukti_pengeluaran,
+      "expense-proofs"
+    )
+  );
+  const [pendingProofs, setPendingProofs] = useState<PendingProofFile[]>([]);
+  const pendingProofsRef = useRef<PendingProofFile[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    pendingProofsRef.current = pendingProofs;
+  }, [pendingProofs]);
+
+  useEffect(() => {
+    return () => {
+      pendingProofsRef.current.forEach((pf) => {
+        URL.revokeObjectURL(pf.previewUrl);
+      });
+    };
+  }, []);
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -3425,7 +3536,31 @@ function ExpenseModalInner({
     setSaving(true);
     setError(null);
 
+    let newlyUploadedProofs: ProofAttachment[] = [];
+
     try {
+      // 1. Upload gambar bukti pengeluaran baru ke bucket private expense-proofs
+      if (pendingProofs.length > 0) {
+        try {
+          newlyUploadedProofs = await uploadPendingProofFilesWithRollback(
+            "expense-proofs",
+            pendingProofs
+          );
+        } catch (uploadErr) {
+          setError(
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Gagal mengunggah gambar bukti pengeluaran."
+          );
+          return;
+        }
+      }
+
+      const finalProofs: ProofAttachment[] = [
+        ...existingProofs,
+        ...newlyUploadedProofs,
+      ];
+
       const url = initialExpense
         ? `/api/expenses/${initialExpense.id}`
         : "/api/expenses";
@@ -3439,11 +3574,18 @@ function ExpenseModalInner({
           tanggal,
           nominal: numNominal,
           keterangan: combinedKeterangan,
+          bukti_pengeluaran: finalProofs,
         }),
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
+        if (newlyUploadedProofs.length > 0) {
+          await rollbackUploadedProofFiles(
+            "expense-proofs",
+            newlyUploadedProofs.map((p) => p.path)
+          );
+        }
         setError(json.message || "Gagal menyimpan data pengeluaran.");
         return;
       }
@@ -3451,6 +3593,12 @@ function ExpenseModalInner({
       onSaved();
       onClose();
     } catch {
+      if (newlyUploadedProofs.length > 0) {
+        await rollbackUploadedProofFiles(
+          "expense-proofs",
+          newlyUploadedProofs.map((p) => p.path)
+        );
+      }
       setError("Terjadi kesalahan jaringan saat menyimpan pengeluaran.");
     } finally {
       setSaving(false);
@@ -3623,6 +3771,29 @@ function ExpenseModalInner({
               </div>
             </div>
           </div>
+
+          {/* 03 Bukti Pengeluaran (Nota / Bon / Transfer) */}
+          <ProofUploadField
+            bucket="expense-proofs"
+            label="03 • BUKTI PENGELUARAN (NOTA / BON / TRANSFER)"
+            helperText="Lampirkan foto bon, struk, atau bukti transfer pengeluaran"
+            existingProofs={existingProofs}
+            onRemoveExisting={(path) =>
+              setExistingProofs((prev) => prev.filter((p) => p.path !== path))
+            }
+            pendingFiles={pendingProofs}
+            onAddFiles={(newFiles) =>
+              setPendingProofs((prev) => [...prev, ...newFiles])
+            }
+            onRemovePending={(id) => {
+              setPendingProofs((prev) => {
+                const target = prev.find((f) => f.id === id);
+                if (target) URL.revokeObjectURL(target.previewUrl);
+                return prev.filter((f) => f.id !== id);
+              });
+            }}
+            disabled={saving}
+          />
         </div>
 
         {/* FIXED FOOTER */}

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { sanitizeProofAttachmentsPayload } from "@/lib/supabase/proof-storage";
 
 // ============================================
 // GET: Mengambil seluruh data pengeluaran
@@ -213,6 +214,7 @@ export async function POST(request: NextRequest) {
       "nominal",
       "tanggal",
       "keterangan",
+      "bukti_pengeluaran",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -303,6 +305,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 7b. Validasi bukti_pengeluaran (opsional, JSONB array)
+    const proofCheck = sanitizeProofAttachmentsPayload(
+      body.bukti_pengeluaran,
+      "expense-proofs"
+    );
+    if (!proofCheck.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: proofCheck.message,
+        },
+        { status: 400 }
+      );
+    }
+
     const supabase = await createClient();
 
     // 8. Menyimpan data pengeluaran
@@ -314,6 +331,7 @@ export async function POST(request: NextRequest) {
         nominal: body.nominal,
         tanggal: body.tanggal,
         keterangan: body.keterangan?.trim() || null,
+        bukti_pengeluaran: proofCheck.data,
       })
       .select(`
         *,

@@ -12,6 +12,7 @@ import {
   BarChartIcon,
   BatteryIcon,
   CalendarIcon,
+  CameraIcon,
   DownloadIcon,
   EditIcon,
   EyeIcon,
@@ -33,6 +34,8 @@ import {
   WhatsAppIcon,
 } from "@/components/ui/Icons";
 import { AdminSurveyStatsView } from "@/components/admin/AdminSurveyStatsView";
+import { AdminMonthlyStatsSection } from "@/components/admin/AdminMonthlyStatsSection";
+import { ProofGalleryModal } from "@/components/admin/ProofUploadField";
 import {
   AutoReplyBubble,
   WaCtaCard,
@@ -71,6 +74,9 @@ import {
   extractRentalFine,
   getRentalCancellationBreakdown,
   getRentalRecognizedIncome,
+  normalizeProofAttachments,
+  ProofAttachment,
+  ProofBucket,
   ExpenseRecord,
   formatShortDateId,
   getInitials,
@@ -642,6 +648,8 @@ interface CashflowEntry {
   type: "income" | "expense";
   amount: number;
   rawExpense?: ExpenseRecord;
+  proofs: ProofAttachment[];
+  proofBucket: ProofBucket;
 }
 
 export function AdminKeuanganTab({
@@ -660,6 +668,12 @@ export function AdminKeuanganTab({
   );
   const [page, setPage] = useState<number>(1);
   const [pageSizeOption, setPageSizeOption] = useState<string>("10");
+  const [viewingProofs, setViewingProofs] = useState<{
+    title: string;
+    subtitle: string;
+    bucket: ProofBucket;
+    proofs: ProofAttachment[];
+  } | null>(null);
 
   // Build unified cashflow entries
   const {
@@ -717,6 +731,8 @@ export function AdminKeuanganTab({
             }${fineAmount > 0 ? ` • +Denda ${formatRupiah(fineAmount)}` : ""}`,
         type: "income",
         amount: incomeVal,
+        proofs: normalizeProofAttachments(r.bukti_pembayaran, "rental-proofs"),
+        proofBucket: "rental-proofs",
       });
     });
 
@@ -744,6 +760,11 @@ export function AdminKeuanganTab({
         type: "expense",
         amount: Number(e.nominal) || 0,
         rawExpense: e,
+        proofs: normalizeProofAttachments(
+          e.bukti_pengeluaran,
+          "expense-proofs"
+        ),
+        proofBucket: "expense-proofs",
       });
     });
 
@@ -806,11 +827,37 @@ export function AdminKeuanganTab({
           safePage * numericPageSize
         );
 
-  const netCashflow = totalIncome - totalExpense;
+  const displayedIncome = filterType === "expense" ? 0 : totalIncome;
+  const displayedExpense = filterType === "income" ? 0 : totalExpense;
+  const displayedIncomeCount = filterType === "expense" ? 0 : incomeCount;
+  const displayedExpenseCount = filterType === "income" ? 0 : expenseCount;
+  const netCashflow = displayedIncome - displayedExpense;
   const expenseRatio =
-    totalIncome > 0 ? ((totalExpense / totalIncome) * 100).toFixed(1) : "0.0";
+    displayedIncome > 0
+      ? ((displayedExpense / displayedIncome) * 100).toFixed(1)
+      : "0.0";
 
-  function handleExportExcel() {
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (selectedBranchId !== "all") {
+      const br = branches.find((b) => b.id === selectedBranchId);
+      parts.push(br ? getBranchDisplayName(br) : "Cabang Terpilih");
+    } else {
+      parts.push("Semua Cabang");
+    }
+    if (dateFrom && dateTo) {
+      parts.push(`${formatShortDateId(dateFrom)} – ${formatShortDateId(dateTo)}`);
+    } else if (dateFrom) {
+      parts.push(`Mulai ${formatShortDateId(dateFrom)}`);
+    } else if (dateTo) {
+      parts.push(`Sampai ${formatShortDateId(dateTo)}`);
+    }
+    if (filterType === "income") parts.push("Pemasukan Saja");
+    if (filterType === "expense") parts.push("Pengeluaran Saja");
+    return parts.join(" • ");
+  }, [branches, selectedBranchId, dateFrom, dateTo, filterType]);
+
+  async function handleExportExcel() {
     const selectedBranchObj =
       selectedBranchId === "all"
         ? null
@@ -825,7 +872,7 @@ export function AdminKeuanganTab({
         ? " - Pengeluaran"
         : "";
 
-    exportCashflowToExcel({
+    await exportCashflowToExcel({
       entries: filteredEntries,
       filterLabel: `${branchLabel}${typeSuffix}`,
     });
@@ -851,91 +898,9 @@ export function AdminKeuanganTab({
         </button>
       </div>
 
-      {/* 3 Financial Summary Cards */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-        {/* Card 1: Pemasukan */}
-        <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
-                  TOTAL PEMASUKAN
-                </p>
-              </div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                <TrendingUpIcon className="h-4.5 w-4.5" />
-              </span>
-            </div>
-
-            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-[#0071E3]">
-              +{formatRupiah(totalIncome)}
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6E6E73]">Total Transaksi Masuk</span>
-            <span className="rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-bold text-[#0071E3]">
-              {incomeCount} Transaksi
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2: Pengeluaran */}
-        <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-red-600">
-                  TOTAL PENGELUARAN
-                </p>
-              </div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                <ReceiptIcon className="h-4.5 w-4.5" />
-              </span>
-            </div>
-
-            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-red-600">
-              -{formatRupiah(totalExpense)}
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6E6E73]">Catatan Beban Keluar</span>
-            <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-red-600">
-              {expenseCount} Catatan
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Saldo Bersih */}
-        <div className="rounded-3xl apple-deep-blue-banner p-6 text-white flex flex-col justify-between shadow-md">
-          <div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-sky-300">
-                  SALDO BERSIH (NET CASHFLOW)
-                </p>
-              </div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
-                <WalletIcon className="h-4.5 w-4.5" />
-              </span>
-            </div>
-
-            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-white">
-              {formatRupiah(netCashflow)}
-            </p>
-          </div>
-
-          <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11.5px]">
-            <span className="text-white/80">Rasio Efisiensi Beban</span>
-            <span className="font-bold text-sky-300">{expenseRatio}%</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter & Export Controls Card */}
-      <div className="apple-card rounded-3xl bg-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-3">
+      {/* Global Top Filter & Export Bar (Memengaruhi seluruh ringkasan card, statistik, & buku kas) */}
+      <div className="apple-card rounded-3xl bg-white p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <AdminDropdown
               variant="pill"
@@ -1003,61 +968,160 @@ export function AdminKeuanganTab({
             </div>
           </div>
 
-          {/* Type Sub-Tabs */}
-          <div className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] p-1">
-            {(
-              [
-                { id: "all", label: "Semua" },
-                { id: "income", label: "Pemasukan Saja" },
-                { id: "expense", label: "Pengeluaran Saja" },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setFilterType(t.id);
-                  setPage(1);
-                }}
-                className={`rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-all ${
-                  filterType === t.id
-                    ? "bg-white text-[#0071E3] shadow-2xs"
-                    : "text-[#6E6E73] hover:text-[#1D1D1F]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Type Sub-Tabs */}
+            <div className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] p-1">
+              {(
+                [
+                  { id: "all", label: "Semua" },
+                  { id: "income", label: "Pemasukan Saja" },
+                  { id: "expense", label: "Pengeluaran Saja" },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setFilterType(t.id);
+                    setPage(1);
+                  }}
+                  className={`rounded-full px-3.5 py-1 text-[11.5px] font-semibold transition-all cursor-pointer ${
+                    filterType === t.id
+                      ? "bg-white text-[#0071E3] shadow-2xs"
+                      : "text-[#6E6E73] hover:text-[#1D1D1F]"
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
+            >
+              <DownloadIcon className="h-4 w-4 text-[#0071E3]" />
+              <span>Export Excel</span>
+            </button>
           </div>
         </div>
 
-        {/* Page Size Dropdown & Excel Export */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <AdminDropdown
-            variant="pill"
-            align="right"
-            value={pageSizeOption}
-            onChange={(val) => {
-              setPageSizeOption(val);
-              setPage(1);
-            }}
-            options={[
-              { value: "10", label: "Tampilkan: 10 Data" },
-              { value: "20", label: "Tampilkan: 20 Data" },
-              { value: "50", label: "Tampilkan: 50 Data" },
-              { value: "all", label: "Tampilkan: Semua" },
-            ]}
-          />
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] hover:bg-[#E8F2FF] px-4 py-2 text-[12px] font-semibold text-[#1D1D1F] hover:text-[#0071E3] transition-colors cursor-pointer"
-          >
-            <DownloadIcon className="h-4 w-4 text-[#0071E3]" />
-            <span>Export Excel</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F5F5F7] text-[11.5px] text-[#6E6E73]">
+          <span>
+            Filter Aktif:{" "}
+            <strong className="text-[#1D1D1F]">{activeFilterSummary}</strong>
+          </span>
+          {(selectedBranchId !== "all" ||
+            dateFrom ||
+            dateTo ||
+            filterType !== "all") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBranchId("all");
+                setDateFrom("");
+                setDateTo("");
+                setFilterType("all");
+                setPage(1);
+              }}
+              className="text-[11px] font-semibold text-[#0071E3] hover:underline cursor-pointer"
+            >
+              Reset Semua Filter
+            </button>
+          )}
         </div>
       </div>
+
+      {/* 3 Financial Summary Cards (Mengikuti filter aktif di atas halaman) */}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+        {/* Card 1: Pemasukan */}
+        <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
+                  TOTAL PEMASUKAN
+                </p>
+              </div>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                <TrendingUpIcon className="h-4.5 w-4.5" />
+              </span>
+            </div>
+
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-[#0071E3]">
+              +{formatRupiah(displayedIncome)}
+            </p>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
+            <span className="text-[#6E6E73]">Total Transaksi Masuk</span>
+            <span className="rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-bold text-[#0071E3]">
+              {displayedIncomeCount} Transaksi
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Pengeluaran */}
+        <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[14px] font-bold uppercase tracking-widest text-red-600">
+                  TOTAL PENGELUARAN
+                </p>
+              </div>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                <ReceiptIcon className="h-4.5 w-4.5" />
+              </span>
+            </div>
+
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-red-600">
+              -{formatRupiah(displayedExpense)}
+            </p>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
+            <span className="text-[#6E6E73]">Catatan Beban Keluar</span>
+            <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-red-600">
+              {displayedExpenseCount} Catatan
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: Saldo Bersih */}
+        <div className="rounded-3xl apple-deep-blue-banner p-6 text-white flex flex-col justify-between shadow-md">
+          <div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[14px] font-bold uppercase tracking-widest text-sky-300">
+                  SALDO BERSIH (NET CASHFLOW)
+                </p>
+              </div>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+                <WalletIcon className="h-4.5 w-4.5" />
+              </span>
+            </div>
+
+            <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-white">
+              {formatRupiah(netCashflow)}
+            </p>
+          </div>
+
+          <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11.5px]">
+            <span className="text-white/80">Rasio Efisiensi Beban</span>
+            <span className="font-bold text-sky-300">{expenseRatio}%</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Statistik & Tren Pendapatan Bulanan (Sinkron dengan filter cabang atas; tetap tampil di Dashboard juga) */}
+      <AdminMonthlyStatsSection
+        branches={branches}
+        rentals={rentals}
+        expenses={expenses}
+        externalBranchId={selectedBranchId}
+      />
 
       {/* Ledger Table */}
       <div className="apple-card rounded-3xl bg-white">
@@ -1073,6 +1137,22 @@ export function AdminKeuanganTab({
               {filteredEntries.length}
             </span>
           </div>
+
+          <AdminDropdown
+            variant="pill"
+            align="right"
+            value={pageSizeOption}
+            onChange={(val) => {
+              setPageSizeOption(val);
+              setPage(1);
+            }}
+            options={[
+              { value: "10", label: "Tampilkan: 10 Data" },
+              { value: "20", label: "Tampilkan: 20 Data" },
+              { value: "50", label: "Tampilkan: 50 Data" },
+              { value: "all", label: "Tampilkan: Semua" },
+            ]}
+          />
         </div>
 
         <div className="overflow-x-auto">
@@ -1121,8 +1201,32 @@ export function AdminKeuanganTab({
                     </td>
 
                     <td className="py-4 px-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p className="font-bold text-[#1D1D1F]">{item.title}</p>
+                        {item.proofs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingProofs({
+                                title:
+                                  item.type === "expense"
+                                    ? `Bukti Pengeluaran — ${item.title}`
+                                    : `Bukti Pembayaran — ${item.title}`,
+                                subtitle: `${formatShortDateId(
+                                  item.dateStr
+                                )} • ${item.branchName} • ${formatRupiah(
+                                  item.amount
+                                )}`,
+                                bucket: item.proofBucket,
+                                proofs: item.proofs,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2 py-0.5 text-[10px] font-bold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                          >
+                            <CameraIcon className="h-3 w-3" />
+                            <span>{item.proofs.length} Bukti</span>
+                          </button>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#86868B] mt-0.5">
                         {item.subtitle}
@@ -1213,6 +1317,15 @@ export function AdminKeuanganTab({
           )}
         </div>
       </div>
+
+      <ProofGalleryModal
+        open={Boolean(viewingProofs)}
+        title={viewingProofs?.title || "Bukti Transaksi"}
+        subtitle={viewingProofs?.subtitle}
+        bucket={viewingProofs?.bucket || "expense-proofs"}
+        proofs={viewingProofs?.proofs || []}
+        onClose={() => setViewingProofs(null)}
+      />
     </div>
   );
 }

@@ -2,6 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/auth/admin";
+import { normalizeProofAttachments } from "@/lib/admin-types";
+import {
+  removeProofFiles,
+  sanitizeProofAttachmentsPayload,
+} from "@/lib/supabase/proof-storage";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -217,6 +222,7 @@ export async function PATCH(
       "lokasi_penggunaan",
       "jaminan",
       "catatan",
+      "bukti_pembayaran",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -391,23 +397,41 @@ export async function PATCH(
       }
     }
 
-    // 11. Memanggil PostgreSQL RPC
+    // 10b. Validasi bukti_pembayaran jika dikirim
+    const hasProofUpdate = Object.hasOwn(body, "bukti_pembayaran");
+    let sanitizedProofs = undefined as ReturnType<
+      typeof normalizeProofAttachments
+    > | undefined;
+
+    if (hasProofUpdate) {
+      const proofCheck = sanitizeProofAttachmentsPayload(
+        body.bukti_pembayaran,
+        "rental-proofs"
+      );
+      if (!proofCheck.valid) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: proofCheck.message,
+          },
+          { status: 400 }
+        );
+      }
+      sanitizedProofs = proofCheck.data;
+    }
+
+    // 11. Memanggil PostgreSQL RPC untuk field inti rental (tanpa mengubah signature RPC)
     const supabase = await createClient();
 
-    const { data, error } = await supabase.rpc(
-      "update_rental_transaction",
-      {
-        p_rental_id: id,
-        p_updates: body,
-      }
-    );
+    let previousProofPaths: string[] = [];
+    if (hasProofUpdate) {
+      const { data: existingRow } = await supabase
+        .from("rentals")
+        .select("id, bukti_pembayaran")
+        .eq("id", id)
+        .maybeSingle();
 
-    if (error) {
-      console.error("UPDATE RENTAL RPC ERROR:", error);
-
-      const errorMessage = error.message || "";
-
-      if (errorMessage.includes("RENTAL_NOT_FOUND")) {
+      if (!existingRow) {
         return NextResponse.json(
           {
             success: false,
@@ -417,74 +441,143 @@ export async function PATCH(
         );
       }
 
-      if (errorMessage.includes("RENTAL_SCHEDULE_CONFLICT")) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Jadwal penyewaan bertabrakan dengan transaksi lain.",
-          },
-          { status: 409 }
-        );
-      }
+      previousProofPaths = normalizeProofAttachments(
+        existingRow.bukti_pembayaran,
+        "rental-proofs"
+      ).map((p) => p.path);
+    }
 
-      if (
-        errorMessage.includes("IPHONE_NOT_FOUND") ||
-        errorMessage.includes("PRICE_VARIANT_NOT_FOUND")
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Unit iPhone atau varian harga tidak ditemukan.",
-          },
-          { status: 404 }
-        );
-      }
+    const rpcUpdates: Record<string, unknown> = { ...body };
+    delete rpcUpdates.bukti_pembayaran;
 
-      if (errorMessage.includes("BRANCH_MISMATCH")) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Cabang tidak sesuai dengan unit iPhone.",
-          },
-          { status: 400 }
-        );
-      }
+    let updatedRentalData: Record<string, unknown> | null = null;
 
-      if (
-        errorMessage.includes("PRICE_VARIANT_MISMATCH") ||
-        errorMessage.includes("PRICE_VARIANT_INACTIVE") ||
-        errorMessage.includes("INVALID_RENTAL_PERIOD") ||
-        errorMessage.includes("INVALID_TOTAL_PAYMENT") ||
-        errorMessage.includes("INVALID_DP") ||
-        errorMessage.includes("INVALID_RENTAL_STATUS") ||
-        errorMessage.includes("INVALID_UPDATE")
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Data perubahan transaksi tidak memenuhi ketentuan.",
-          },
-          { status: 400 }
-        );
-      }
-
-      if (errorMessage.includes("ADMIN_REQUIRED")) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: "Akses admin diperlukan.",
-          },
-          { status: 403 }
-        );
-      }
-
-      return NextResponse.json(
+    if (Object.keys(rpcUpdates).length > 0) {
+      const { data, error } = await supabase.rpc(
+        "update_rental_transaction",
         {
-          success: false,
-          message: "Gagal memperbarui transaksi rental.",
-        },
-        { status: 500 }
+          p_rental_id: id,
+          p_updates: rpcUpdates,
+        }
       );
+
+      if (error) {
+        console.error("UPDATE RENTAL RPC ERROR:", error);
+
+        const errorMessage = error.message || "";
+
+        if (errorMessage.includes("RENTAL_NOT_FOUND")) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Transaksi rental tidak ditemukan.",
+            },
+            { status: 404 }
+          );
+        }
+
+        if (errorMessage.includes("RENTAL_SCHEDULE_CONFLICT")) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Jadwal penyewaan bertabrakan dengan transaksi lain.",
+            },
+            { status: 409 }
+          );
+        }
+
+        if (
+          errorMessage.includes("IPHONE_NOT_FOUND") ||
+          errorMessage.includes("PRICE_VARIANT_NOT_FOUND")
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Unit iPhone atau varian harga tidak ditemukan.",
+            },
+            { status: 404 }
+          );
+        }
+
+        if (errorMessage.includes("BRANCH_MISMATCH")) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Cabang tidak sesuai dengan unit iPhone.",
+            },
+            { status: 400 }
+          );
+        }
+
+        if (
+          errorMessage.includes("PRICE_VARIANT_MISMATCH") ||
+          errorMessage.includes("PRICE_VARIANT_INACTIVE") ||
+          errorMessage.includes("INVALID_RENTAL_PERIOD") ||
+          errorMessage.includes("INVALID_TOTAL_PAYMENT") ||
+          errorMessage.includes("INVALID_DP") ||
+          errorMessage.includes("INVALID_RENTAL_STATUS") ||
+          errorMessage.includes("INVALID_UPDATE")
+        ) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Data perubahan transaksi tidak memenuhi ketentuan.",
+            },
+            { status: 400 }
+          );
+        }
+
+        if (errorMessage.includes("ADMIN_REQUIRED")) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: "Akses admin diperlukan.",
+            },
+            { status: 403 }
+          );
+        }
+
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Gagal memperbarui transaksi rental.",
+          },
+          { status: 500 }
+        );
+      }
+
+      updatedRentalData = data?.rental ?? null;
+    }
+
+    // 11b. Perbarui kolom JSONB bukti_pembayaran & bersihkan file lama yang dihapus dari Storage
+    if (hasProofUpdate && sanitizedProofs !== undefined) {
+      const { data: proofRow, error: proofUpdateError } = await supabase
+        .from("rentals")
+        .update({ bukti_pembayaran: sanitizedProofs })
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (proofUpdateError) {
+        console.error("UPDATE RENTAL PROOFS ERROR:", proofUpdateError);
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Gagal menyimpan bukti pembayaran transaksi.",
+          },
+          { status: 500 }
+        );
+      }
+
+      updatedRentalData = proofRow;
+
+      const keptPathSet = new Set(sanitizedProofs.map((p) => p.path));
+      const removedPaths = previousProofPaths.filter(
+        (oldPath) => !keptPathSet.has(oldPath)
+      );
+      if (removedPaths.length > 0) {
+        await removeProofFiles(supabase, "rental-proofs", removedPaths);
+      }
     }
 
     // 12. Respons berhasil
@@ -492,7 +585,7 @@ export async function PATCH(
       {
         success: true,
         message: "Transaksi rental berhasil diperbarui.",
-        data: data.rental,
+        data: updatedRentalData,
       },
       { status: 200 }
     );
