@@ -72,6 +72,36 @@ export function normalizeProofAttachments(
   return results;
 }
 
+export type PaymentEventType =
+  | "dp"
+  | "pelunasan"
+  | "koreksi_dp"
+  | "refund_kelebihan_bayar"
+  | "diskon"
+  | "penyesuaian_diskon"
+  | "penetapan_denda"
+  | "pembayaran_denda"
+  | "potongan_pembatalan"
+  | "refund_pembatalan";
+
+export type PaymentEventDirection = "masuk" | "keluar" | "non_kas";
+
+export interface PaymentHistoryEvent {
+  id: string;
+  tipe: PaymentEventType;
+  arah: PaymentEventDirection;
+  nominal: number;
+  tanggal: string;
+  dicatat_pada: string;
+  catatan?: string | null;
+  sebelumnya?: number;
+  selisih?: number;
+  sesudah?: number;
+  harga_normal?: number;
+  total_bayar?: number;
+  hak_refund?: number;
+}
+
 export interface RentalTransaction {
   id: string;
   customer_id: string;
@@ -85,13 +115,17 @@ export interface RentalTransaction {
   jam_pengembalian: string;
   total_bayar: number;
   dp: number;
+  sisa_pembayaran?: number;
   sisa_bayar?: number;
   status_pembayaran: "belum_bayar" | "dp" | "lunas";
   status_sewa: "terjadwal" | "sedang_disewa" | "selesai" | "dibatalkan";
   lokasi_penggunaan?: string | null;
   jaminan?: string | null;
   catatan?: string | null;
+  harga_normal?: number | null;
+  nominal_diskon?: number | null;
   denda?: number | null;
+  riwayat_pembayaran?: PaymentHistoryEvent[] | null;
   bukti_pembayaran?: ProofAttachment[] | null;
   created_at: string;
   customers?: {
@@ -119,6 +153,9 @@ export interface RentalTransaction {
     nama_varian: string;
     harga: number;
     harga_promo: number | null;
+    promo_start?: string | null;
+    promo_end?: string | null;
+    is_active?: boolean;
   } | null;
 }
 
@@ -327,11 +364,143 @@ export function encodeCatatanWithFine(
   return stripped || null;
 }
 
+export function normalizePaymentHistory(
+  raw: unknown
+): PaymentHistoryEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const results: PaymentHistoryEvent[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const tipe = typeof obj.tipe === "string" ? obj.tipe : "";
+    const arah = typeof obj.arah === "string" ? obj.arah : "";
+    const nominal = Number(obj.nominal);
+    const tanggal = typeof obj.tanggal === "string" ? obj.tanggal.slice(0, 10) : "";
+
+    if (!tipe || !arah || !Number.isFinite(nominal) || !tanggal) continue;
+    if (arah !== "masuk" && arah !== "keluar" && arah !== "non_kas") continue;
+
+    results.push({
+      id: typeof obj.id === "string" && obj.id ? obj.id : `${tipe}-${tanggal}-${results.length}`,
+      tipe: tipe as PaymentEventType,
+      arah,
+      nominal,
+      tanggal,
+      dicatat_pada:
+        typeof obj.dicatat_pada === "string" && obj.dicatat_pada
+          ? obj.dicatat_pada
+          : `${tanggal}T00:00:00.000Z`,
+      catatan: typeof obj.catatan === "string" ? obj.catatan : null,
+      sebelumnya:
+        obj.sebelumnya !== undefined && Number.isFinite(Number(obj.sebelumnya))
+          ? Number(obj.sebelumnya)
+          : undefined,
+      selisih:
+        obj.selisih !== undefined && Number.isFinite(Number(obj.selisih))
+          ? Number(obj.selisih)
+          : undefined,
+      sesudah:
+        obj.sesudah !== undefined && Number.isFinite(Number(obj.sesudah))
+          ? Number(obj.sesudah)
+          : undefined,
+      harga_normal:
+        obj.harga_normal !== undefined && Number.isFinite(Number(obj.harga_normal))
+          ? Number(obj.harga_normal)
+          : undefined,
+      total_bayar:
+        obj.total_bayar !== undefined && Number.isFinite(Number(obj.total_bayar))
+          ? Number(obj.total_bayar)
+          : undefined,
+      hak_refund:
+        obj.hak_refund !== undefined && Number.isFinite(Number(obj.hak_refund))
+          ? Number(obj.hak_refund)
+          : undefined,
+    });
+  }
+
+  return results;
+}
+
+export function getPaidFineAmount(
+  rental: Pick<RentalTransaction, "riwayat_pembayaran">
+): number {
+  const history = normalizePaymentHistory(rental.riwayat_pembayaran);
+  return history.reduce((sum, ev) => {
+    if (ev.tipe === "pembayaran_denda" && ev.arah === "masuk" && ev.nominal > 0) {
+      return sum + ev.nominal;
+    }
+    return sum;
+  }, 0);
+}
+
+export function getRecordedCancelRefundAmount(
+  rental: Pick<RentalTransaction, "riwayat_pembayaran">
+): number {
+  const history = normalizePaymentHistory(rental.riwayat_pembayaran);
+  return history.reduce((sum, ev) => {
+    if (ev.tipe === "refund_pembatalan" && ev.arah === "keluar" && ev.nominal > 0) {
+      return sum + ev.nominal;
+    }
+    return sum;
+  }, 0);
+}
+
+export function getRentalTrackedDp(
+  rental: Pick<RentalTransaction, "riwayat_pembayaran">
+): number {
+  const history = normalizePaymentHistory(rental.riwayat_pembayaran);
+  let tracked = 0;
+  for (const ev of history) {
+    if (
+      (ev.tipe === "dp" || ev.tipe === "pelunasan" || ev.tipe === "koreksi_dp") &&
+      ev.arah === "masuk"
+    ) {
+      tracked += ev.nominal;
+    } else if (ev.tipe === "refund_kelebihan_bayar" && ev.arah === "keluar") {
+      tracked -= Math.max(0, ev.nominal);
+    }
+  }
+  return tracked;
+}
+
+export function getUntrackedLegacyDp(
+  rental: Pick<RentalTransaction, "dp" | "riwayat_pembayaran">
+): number {
+  const actualDp = Math.max(0, Number(rental.dp ?? 0));
+  const tracked = getRentalTrackedDp(rental);
+  return Math.max(0, Math.round(actualDp - tracked));
+}
+
+export function getRentalRemainingReceivable(
+  rental: Pick<
+    RentalTransaction,
+    "total_bayar" | "dp" | "sisa_pembayaran" | "sisa_bayar" | "status_sewa"
+  >
+): number {
+  if (rental.status_sewa === "dibatalkan") return 0;
+  const total = Math.max(0, Number(rental.total_bayar ?? 0));
+  const paid = Math.max(0, Number(rental.dp ?? 0));
+  return Math.max(0, total - paid);
+}
+
+export function getRemainingFineReceivable(
+  rental: Pick<
+    RentalTransaction,
+    "catatan" | "denda" | "riwayat_pembayaran" | "status_sewa"
+  >
+): number {
+  const { fineAmount } = extractRentalFine(rental);
+  if (fineAmount <= 0) return 0;
+  const paidFine = getPaidFineAmount(rental);
+  return Math.max(0, fineAmount - paidFine);
+}
+
 /**
  * Aturan pembatalan transaksi:
- * - Potongan tetap 25% dari total harga sewa (berlaku untuk DP 30%, DP 50%, maupun Lunas 100%).
- * - Maksimal sebesar uang yang sudah dibayarkan pelanggan (jika belum bayar Rp 0, masuk Rp 0).
- * - Sisa dana yang sudah masuk dikembalikan ke pelanggan (refund).
+ * - Sumber uang sewa diterima adalah rentals.dp (akumulasi resmi pembayaran sewa).
+ * - Potongan tetap 25% dari total harga sewa (maksimal sebesar rentals.dp).
+ * - Hak refund = MAX(0, rentals.dp - potongan).
  */
 export function getRentalCancellationBreakdown(
   rental: Pick<
@@ -347,8 +516,7 @@ export function getRentalCancellationBreakdown(
 } {
   const total = Math.max(0, Number(rental.total_bayar) || 0);
   const rawDp = Math.max(0, Number(rental.dp) || 0);
-  const paidAmount =
-    rental.status_pembayaran === "lunas" ? Math.max(total, rawDp) : rawDp;
+  const paidAmount = Math.min(total, rawDp);
   const cancelFeeTarget = Math.round(total * 0.25);
   const retainedFee = Math.min(paidAmount, cancelFeeTarget);
   const refundAmount = Math.max(0, paidAmount - retainedFee);
@@ -362,23 +530,43 @@ export function getRentalCancellationBreakdown(
   };
 }
 
+export function getRemainingCancelRefund(
+  rental: Pick<
+    RentalTransaction,
+    "total_bayar" | "dp" | "status_pembayaran" | "status_sewa" | "riwayat_pembayaran"
+  >
+): {
+  hakRefund: number;
+  sudahDirefund: number;
+  sisaRefund: number;
+} {
+  if (rental.status_sewa !== "dibatalkan") {
+    return { hakRefund: 0, sudahDirefund: 0, sisaRefund: 0 };
+  }
+  const { refundAmount: hakRefund } = getRentalCancellationBreakdown(rental);
+  const sudahDirefund = getRecordedCancelRefundAmount(rental);
+  return {
+    hakRefund,
+    sudahDirefund,
+    sisaRefund: Math.max(0, hakRefund - sudahDirefund),
+  };
+}
+
 /**
- * Total pemasukan yang diakui di sistem (Dashboard, Keuangan, Grafik Bulanan, & Excel):
- * - Jika dibatalkan: potongan pembatalan 25% (maks. uang masuk) + denda jika ada.
- * - Jika aktif / terjadwal / selesai: pembayaran sewa (lunas = total_bayar, dp = dp) + denda jika ada.
+ * Total kas bersih yang sudah masuk dari satu transaksi (tanpa memasukkan piutang belum dibayar):
+ * - Dibatalkan: rentals.dp - refund pembatalan yang sudah benar-benar ditransfer + denda yang sudah dibayar.
+ * - Non-batal: rentals.dp + denda yang sudah dibayar.
+ * (Untuk transaksi lama dengan [[DENDA:...]] yang sudah selesai & belum punya event pembayaran_denda,
+ *  denda tidak otomatis dihitung sebagai kas masuk agar konsisten dengan akuntansi kas aktual.)
  */
 export function getRentalRecognizedIncome(rental: RentalTransaction): number {
-  const { fineAmount } = extractRentalFine(rental);
+  const paidRental = Math.max(0, Number(rental.dp) || 0);
+  const paidFine = getPaidFineAmount(rental);
 
   if (rental.status_sewa === "dibatalkan") {
-    const { retainedFee } = getRentalCancellationBreakdown(rental);
-    return retainedFee + fineAmount;
+    const refunded = getRecordedCancelRefundAmount(rental);
+    return Math.max(0, paidRental - refunded) + paidFine;
   }
 
-  const baseRentalIncome =
-    rental.status_pembayaran === "lunas"
-      ? Number(rental.total_bayar) || 0
-      : Number(rental.dp) || Number(rental.total_bayar) || 0;
-
-  return Math.max(0, baseRentalIncome) + fineAmount;
+  return paidRental + paidFine;
 }

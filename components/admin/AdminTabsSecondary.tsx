@@ -57,7 +57,15 @@ import {
   useContactPhone,
 } from "@/lib/use-contact-phone";
 import { useLockedChatViewport } from "@/lib/use-mobile-chat-viewport";
-import { exportCashflowToExcel } from "@/lib/excel-export";
+import {
+  CashflowExportEntry,
+  exportCashflowToExcel,
+} from "@/lib/excel-export";
+import {
+  computeFinanceAnalytics,
+  formatMonthKeyLabel,
+  getWibTodayDateKey,
+} from "@/lib/finance-analytics";
 import {
   formatRupiah,
   getBranchDisplayName,
@@ -71,9 +79,6 @@ import {
   AdminProfile,
   Branch,
   CustomerSurveyRecord,
-  extractRentalFine,
-  getRentalCancellationBreakdown,
-  getRentalRecognizedIncome,
   normalizeProofAttachments,
   ProofAttachment,
   ProofBucket,
@@ -635,21 +640,64 @@ interface AdminKeuanganTabProps {
   onAddExpense: () => void;
   onEditExpense: (expense: ExpenseRecord) => void;
   onDeleteExpense: (expenseId: string) => void;
+  onEditRental?: (rental: RentalTransaction) => void;
 }
 
-interface CashflowEntry {
-  id: string;
-  dateStr: string;
-  timestamp: number;
-  branchId: string;
-  branchName: string;
-  title: string;
-  subtitle: string;
-  type: "income" | "expense";
-  amount: number;
-  rawExpense?: ExpenseRecord;
-  proofs: ProofAttachment[];
-  proofBucket: ProofBucket;
+type FinancePeriodMode = "all" | "day" | "month" | "year" | "range";
+
+function getCashbookBadgeMeta(tipe: string): {
+  label: string;
+  className: string;
+} {
+  switch (tipe) {
+    case "dp":
+      return { label: "DP Sewa", className: "bg-[#E8F2FF] text-[#0071E3]" };
+    case "pelunasan":
+      return {
+        label: "Pelunasan Sewa",
+        className: "bg-emerald-50 text-emerald-700",
+      };
+    case "koreksi_dp":
+      return {
+        label: "Koreksi Input DP",
+        className: "bg-amber-50 text-amber-800",
+      };
+    case "pembayaran_denda":
+      return {
+        label: "Bayar Denda",
+        className: "bg-teal-50 text-teal-700",
+      };
+    case "refund_pembatalan":
+      return {
+        label: "Refund Pembatalan",
+        className: "bg-red-50 text-red-700",
+      };
+    case "refund_kelebihan_bayar":
+      return {
+        label: "Refund Kelebihan",
+        className: "bg-orange-50 text-orange-700",
+      };
+    case "pengeluaran":
+      return { label: "Pengeluaran", className: "bg-red-50 text-red-600" };
+    case "potongan_pembatalan":
+      return {
+        label: "Potongan Batal 25%",
+        className: "bg-slate-100 text-slate-700",
+      };
+    case "diskon":
+    case "penyesuaian_diskon":
+      return {
+        label: "Diskon",
+        className: "bg-indigo-50 text-indigo-700",
+      };
+    case "penetapan_denda":
+      return {
+        label: "Penetapan Denda",
+        className: "bg-amber-50 text-amber-700",
+      };
+    default:
+      return { label: tipe, className: "bg-[#F5F5F7] text-[#6E6E73]" };
+  }
 }
 
 export function AdminKeuanganTab({
@@ -659,8 +707,18 @@ export function AdminKeuanganTab({
   onAddExpense,
   onEditExpense,
   onDeleteExpense,
+  onEditRental,
 }: AdminKeuanganTabProps) {
+  const [todayWib] = useState(() => getWibTodayDateKey());
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
+  const [periodMode, setPeriodMode] = useState<FinancePeriodMode>("all");
+  const [selectedDay, setSelectedDay] = useState<string>(todayWib);
+  const [selectedMonth, setSelectedMonth] = useState<string>(
+    todayWib.slice(0, 7)
+  );
+  const [selectedYear, setSelectedYear] = useState<string>(
+    todayWib.slice(0, 4)
+  );
   const [dateFrom, setDateFrom] = useState<string>("");
   const [dateTo, setDateTo] = useState<string>("");
   const [filterType, setFilterType] = useState<"all" | "income" | "expense">(
@@ -675,140 +733,113 @@ export function AdminKeuanganTab({
     proofs: ProofAttachment[];
   } | null>(null);
 
-  // Build unified cashflow entries
-  const {
-    entriesWithBalance,
-    totalIncome,
-    totalExpense,
-    incomeCount,
-    expenseCount,
-  } = useMemo(() => {
-    const list: CashflowEntry[] = [];
-
-    // 1. Income from rentals (including optional fines & 25% retained cancellation fee)
-    rentals.forEach((r) => {
-      const incomeVal = getRentalRecognizedIncome(r);
-      if (incomeVal <= 0) return;
-
-      const dStr = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
-        0,
-        10
-      );
-      if (selectedBranchId !== "all" && r.branch_id !== selectedBranchId)
-        return;
-      if (dateFrom && dStr < dateFrom) return;
-      if (dateTo && dStr > dateTo) return;
-
-      const bKota =
-        r.branches?.kota ||
-        branches.find((b) => b.id === r.branch_id)?.kota ||
-        "Aceh";
-      const { fineAmount } = extractRentalFine(r);
-      const isCancelled = r.status_sewa === "dibatalkan";
-      const cancelInfo = isCancelled
-        ? getRentalCancellationBreakdown(r)
-        : null;
-
-      list.push({
-        id: `inc-${r.id}`,
-        dateStr: dStr,
-        timestamp: new Date(r.created_at || `${dStr}T12:00:00`).getTime(),
-        branchId: r.branch_id,
-        branchName: bKota,
-        title: isCancelled
-          ? `Potongan Batal 25% - ${r.iphones?.nama_unit || "Unit iPhone"} ${
-              r.iphones?.storage || ""
-            }`.trim()
-          : `Sewa ${r.iphones?.nama_unit || "Unit iPhone"} ${
-              r.iphones?.storage || ""
-            }`.trim(),
-        subtitle: isCancelled
-          ? `Penyewa: ${r.customers?.nama || "-"} • Dibatalkan (Refund ${formatRupiah(
-              cancelInfo?.refundAmount || 0
-            )})${fineAmount > 0 ? ` • +Denda ${formatRupiah(fineAmount)}` : ""}`
-          : `Penyewa: ${r.customers?.nama || "-"} • ${
-              r.price_variants?.nama_varian || "Harian"
-            }${fineAmount > 0 ? ` • +Denda ${formatRupiah(fineAmount)}` : ""}`,
-        type: "income",
-        amount: incomeVal,
-        proofs: normalizeProofAttachments(r.bukti_pembayaran, "rental-proofs"),
-        proofBucket: "rental-proofs",
-      });
-    });
-
-    // 2. Expenses from expenses table
+  // Kumpulkan daftar tahun tersedia dari data event, pengeluaran, & tahun berjalan
+  const availableYears = useMemo(() => {
+    const set = new Set<string>([todayWib.slice(0, 4)]);
     expenses.forEach((e) => {
-      const dStr = (e.tanggal || e.created_at.slice(0, 10)).slice(0, 10);
-      if (selectedBranchId !== "all" && e.branch_id !== selectedBranchId)
-        return;
-      if (dateFrom && dStr < dateFrom) return;
-      if (dateTo && dStr > dateTo) return;
-
-      const bKota =
-        e.branches?.kota ||
-        branches.find((b) => b.id === e.branch_id)?.kota ||
-        "Aceh";
-
-      list.push({
-        id: `exp-${e.id}`,
-        dateStr: dStr,
-        timestamp: new Date(e.created_at || `${dStr}T12:00:00`).getTime(),
-        branchId: e.branch_id,
-        branchName: bKota,
-        title: e.keterangan || "Pengeluaran Operasional Cabang",
-        subtitle: `PIC • ${bKota}`,
-        type: "expense",
-        amount: Number(e.nominal) || 0,
-        rawExpense: e,
-        proofs: normalizeProofAttachments(
-          e.bukti_pengeluaran,
-          "expense-proofs"
-        ),
-        proofBucket: "expense-proofs",
-      });
+      if (e.tanggal && e.tanggal.length >= 4) set.add(e.tanggal.slice(0, 4));
     });
-
-    // Sort oldest to newest first to compute running balance (Saldo Akumulasi)
-    list.sort((a, b) => a.timestamp - b.timestamp);
-
-    let runningBalance = 0;
-    let incSum = 0;
-    let expSum = 0;
-    let incCnt = 0;
-    let expCnt = 0;
-
-    const withBal = list.map((item) => {
-      if (item.type === "income") {
-        runningBalance += item.amount;
-        incSum += item.amount;
-        incCnt += 1;
-      } else {
-        runningBalance -= item.amount;
-        expSum += item.amount;
-        expCnt += 1;
+    rentals.forEach((r) => {
+      if (Array.isArray(r.riwayat_pembayaran)) {
+        r.riwayat_pembayaran.forEach((ev) => {
+          if (ev?.tanggal && ev.tanggal.length >= 4) {
+            set.add(ev.tanggal.slice(0, 4));
+          }
+        });
       }
-      return {
-        ...item,
-        runningBalance,
-      };
+      if (r.tanggal_pengambilan && r.tanggal_pengambilan.length >= 4) {
+        set.add(r.tanggal_pengambilan.slice(0, 4));
+      }
     });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [rentals, expenses, todayWib]);
 
-    // Reverse so newest is on top
-    withBal.reverse();
-
+  // Hitung rentang tanggal efektif [startDate, endDate] berdasarkan mode periode
+  const { effectiveStartDate, effectiveEndDate, periodLabel } = useMemo(() => {
+    if (periodMode === "day" && selectedDay) {
+      return {
+        effectiveStartDate: selectedDay,
+        effectiveEndDate: selectedDay,
+        periodLabel: formatShortDateId(selectedDay),
+      };
+    }
+    if (periodMode === "month" && selectedMonth) {
+      const [yStr, mStr] = selectedMonth.split("-");
+      const y = Number(yStr) || 2026;
+      const m = Number(mStr) || 1;
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      return {
+        effectiveStartDate: `${selectedMonth}-01`,
+        effectiveEndDate: `${selectedMonth}-${String(lastDay).padStart(2, "0")}`,
+        periodLabel: formatMonthKeyLabel(selectedMonth).label,
+      };
+    }
+    if (periodMode === "year" && selectedYear) {
+      return {
+        effectiveStartDate: `${selectedYear}-01-01`,
+        effectiveEndDate: `${selectedYear}-12-31`,
+        periodLabel: `Tahun ${selectedYear}`,
+      };
+    }
+    if (periodMode === "range") {
+      const lbl =
+        dateFrom && dateTo
+          ? `${formatShortDateId(dateFrom)} – ${formatShortDateId(dateTo)}`
+          : dateFrom
+          ? `Mulai ${formatShortDateId(dateFrom)}`
+          : dateTo
+          ? `Sampai ${formatShortDateId(dateTo)}`
+          : "Semua Periode";
+      return {
+        effectiveStartDate: dateFrom,
+        effectiveEndDate: dateTo,
+        periodLabel: lbl,
+      };
+    }
     return {
-      entriesWithBalance: withBal,
-      totalIncome: incSum,
-      totalExpense: expSum,
-      incomeCount: incCnt,
-      expenseCount: expCnt,
+      effectiveStartDate: "",
+      effectiveEndDate: "",
+      periodLabel: "Semua Periode",
     };
-  }, [rentals, expenses, branches, selectedBranchId, dateFrom, dateTo]);
+  }, [periodMode, selectedDay, selectedMonth, selectedYear, dateFrom, dateTo]);
+
+  // Engine analitik keuangan tunggal (menerima SELURUH rentals & expenses — BUKAN dipotong tanggal_pengambilan!)
+  const analytics = useMemo(
+    () =>
+      computeFinanceAnalytics({
+        rentals,
+        expenses,
+        branches,
+        branchId: selectedBranchId,
+        startDate: effectiveStartDate,
+        endDate: effectiveEndDate,
+      }),
+    [rentals, expenses, branches, selectedBranchId, effectiveStartDate, effectiveEndDate]
+  );
+
+  // Lookup map cepat untuk bukti, edit pengeluaran, & edit rental
+  const rentalById = useMemo(() => {
+    const m = new Map<string, RentalTransaction>();
+    rentals.forEach((r) => m.set(r.id, r));
+    return m;
+  }, [rentals]);
+
+  const expenseById = useMemo(() => {
+    const m = new Map<string, ExpenseRecord>();
+    expenses.forEach((e) => m.set(e.id, e));
+    return m;
+  }, [expenses]);
 
   const filteredEntries = useMemo(() => {
-    if (filterType === "all") return entriesWithBalance;
-    return entriesWithBalance.filter((e) => e.type === filterType);
-  }, [entriesWithBalance, filterType]);
+    const base = analytics.cashEntries;
+    if (filterType === "income") {
+      return base.filter((e) => e.arah === "masuk");
+    }
+    if (filterType === "expense") {
+      return base.filter((e) => e.arah === "keluar");
+    }
+    return base;
+  }, [analytics.cashEntries, filterType]);
 
   const numericPageSize =
     pageSizeOption === "all"
@@ -827,54 +858,98 @@ export function AdminKeuanganTab({
           safePage * numericPageSize
         );
 
-  const displayedIncome = filterType === "expense" ? 0 : totalIncome;
-  const displayedExpense = filterType === "income" ? 0 : totalExpense;
-  const displayedIncomeCount = filterType === "expense" ? 0 : incomeCount;
-  const displayedExpenseCount = filterType === "income" ? 0 : expenseCount;
-  const netCashflow = displayedIncome - displayedExpense;
   const expenseRatio =
-    displayedIncome > 0
-      ? ((displayedExpense / displayedIncome) * 100).toFixed(1)
+    analytics.totalKasMasuk > 0
+      ? ((analytics.totalKasKeluar / analytics.totalKasMasuk) * 100).toFixed(1)
       : "0.0";
 
+  const activeBranchLabel = useMemo(() => {
+    if (selectedBranchId === "all") return "Semua Cabang";
+    const br = branches.find((b) => b.id === selectedBranchId);
+    return br ? getBranchDisplayName(br) : "Cabang Terpilih";
+  }, [branches, selectedBranchId]);
+
   const activeFilterSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (selectedBranchId !== "all") {
-      const br = branches.find((b) => b.id === selectedBranchId);
-      parts.push(br ? getBranchDisplayName(br) : "Cabang Terpilih");
-    } else {
-      parts.push("Semua Cabang");
-    }
-    if (dateFrom && dateTo) {
-      parts.push(`${formatShortDateId(dateFrom)} – ${formatShortDateId(dateTo)}`);
-    } else if (dateFrom) {
-      parts.push(`Mulai ${formatShortDateId(dateFrom)}`);
-    } else if (dateTo) {
-      parts.push(`Sampai ${formatShortDateId(dateTo)}`);
-    }
-    if (filterType === "income") parts.push("Pemasukan Saja");
-    if (filterType === "expense") parts.push("Pengeluaran Saja");
+    const parts = [activeBranchLabel, periodLabel];
+    if (filterType === "income") parts.push("Kas Masuk Saja");
+    if (filterType === "expense") parts.push("Kas Keluar Saja");
     return parts.join(" • ");
-  }, [branches, selectedBranchId, dateFrom, dateTo, filterType]);
+  }, [activeBranchLabel, periodLabel, filterType]);
 
   async function handleExportExcel() {
-    const selectedBranchObj =
-      selectedBranchId === "all"
-        ? null
-        : branches.find((b) => b.id === selectedBranchId) || null;
-    const branchLabel = selectedBranchObj
-      ? getBranchDisplayName(selectedBranchObj)
-      : "Semua Cabang";
-    const typeSuffix =
-      filterType === "income"
-        ? " - Pemasukan"
-        : filterType === "expense"
-        ? " - Pengeluaran"
-        : "";
+    const exportEntries: CashflowExportEntry[] = filteredEntries.map((item) => {
+      const rentalObj = item.rentalId ? rentalById.get(item.rentalId) : undefined;
+      const expenseObj = item.expenseId
+        ? expenseById.get(item.expenseId)
+        : undefined;
+      const bucket: ProofBucket = expenseObj ? "expense-proofs" : "rental-proofs";
+      const proofs = expenseObj
+        ? normalizeProofAttachments(expenseObj.bukti_pengeluaran, "expense-proofs")
+        : rentalObj
+        ? normalizeProofAttachments(rentalObj.bukti_pembayaran, "rental-proofs")
+        : [];
+      const badge = getCashbookBadgeMeta(item.tipe);
+
+      const refId = item.expenseId
+        ? `EXP-${item.expenseId.slice(0, 8).toUpperCase()}`
+        : item.rentalId
+        ? `TRX-${item.rentalId.slice(0, 8).toUpperCase()}`
+        : undefined;
+
+      return {
+        dateStr: item.tanggal,
+        refId,
+        branchName: item.branchName,
+        title: item.judul,
+        subtitle: item.catatan ? `${item.subjudul} • ${item.catatan}` : item.subjudul,
+        type:
+          item.arah === "masuk"
+            ? "income"
+            : item.arah === "keluar"
+            ? "expense"
+            : "non_kas",
+        categoryLabel: badge.label,
+        amount:
+          item.arah === "non_kas" && item.selisih !== undefined
+            ? item.selisih
+            : item.nominal,
+        runningBalance: item.saldoBerjalan ?? 0,
+        proofs,
+        proofBucket: bucket,
+      };
+    });
 
     await exportCashflowToExcel({
-      entries: filteredEntries,
-      filterLabel: `${branchLabel}${typeSuffix}`,
+      entries: exportEntries,
+      filterLabel: activeBranchLabel,
+      periodLabel,
+      analytics,
+      rentals,
+      expenses,
+      branches,
+      selectedBranchId,
+      startDate: effectiveStartDate || null,
+      endDate: effectiveEndDate || null,
+      summary: {
+        uangMasukSewa: analytics.uangMasukSewa,
+        dendaDibayar: analytics.dendaDibayar,
+        totalKasMasuk: analytics.totalKasMasuk,
+        totalPengeluaran: analytics.totalPengeluaran,
+        totalRefundPembatalan: analytics.totalRefundPembatalan,
+        totalRefundKelebihan: analytics.totalRefundKelebihan,
+        totalRefund: analytics.totalRefund,
+        totalKasKeluar: analytics.totalKasKeluar,
+        saldoKasBersih: analytics.saldoKasBersih,
+        pendapatanPotonganPembatalan: analytics.pendapatanPotonganPembatalan,
+        diskonPeriode: analytics.diskonPeriode,
+        dendaDitetapkanPeriode: analytics.dendaDitetapkanPeriode,
+        piutangSewaSaatIni: analytics.piutangSewaSaatIni,
+        piutangDendaSaatIni: analytics.piutangDendaSaatIni,
+        totalPiutangSaatIni: analytics.totalPiutangSaatIni,
+        utangRefundSaatIni: analytics.utangRefundSaatIni,
+        totalUntrackedLegacyDp: analytics.totalUntrackedLegacyDp,
+        legacyUnknownDiscountCount: analytics.legacyUnknownDiscountCount,
+      },
     });
   }
 
@@ -898,9 +973,9 @@ export function AdminKeuanganTab({
         </button>
       </div>
 
-      {/* Global Top Filter & Export Bar (Memengaruhi seluruh ringkasan card, statistik, & buku kas) */}
+      {/* Global Top Filter & Export Bar (Cabang + Tanggal / Bulan / Tahun / Rentang) */}
       <div className="apple-card rounded-3xl bg-white p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
           <div className="flex flex-wrap items-center gap-2.5">
             <AdminDropdown
               variant="pill"
@@ -921,61 +996,106 @@ export function AdminKeuanganTab({
               ]}
             />
 
-            {/* Rentang Tanggal Filter */}
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/70 px-3.5 py-1.5 text-[12px]">
-              <CalendarIcon className="h-3.5 w-3.5 text-[#0071E3] shrink-0" />
-              <span className="text-[11px] font-semibold text-[#6E6E73]">
-                Dari
-              </span>
+            {/* Mode Periode: Semua / Hari / Bulan / Tahun / Rentang */}
+            <AdminDropdown
+              variant="pill"
+              value={periodMode}
+              icon={<CalendarIcon className="h-3.5 w-3.5" />}
+              onChange={(val) => {
+                setPeriodMode(val as FinancePeriodMode);
+                setPage(1);
+              }}
+              options={[
+                { value: "all", label: "Periode: Semua" },
+                { value: "day", label: "Filter: Per Tanggal" },
+                { value: "month", label: "Filter: Per Bulan" },
+                { value: "year", label: "Filter: Per Tahun" },
+                { value: "range", label: "Filter: Rentang Tanggal" },
+              ]}
+            />
+
+            {periodMode === "day" && (
               <input
                 type="date"
-                value={dateFrom}
+                value={selectedDay}
                 onChange={(e) => {
-                  setDateFrom(e.target.value);
+                  setSelectedDay(e.target.value);
                   setPage(1);
                 }}
-                aria-label="Tanggal Mulai"
-                className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+                aria-label="Pilih Tanggal"
+                className="rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/70 px-3.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none cursor-pointer"
               />
-              <span className="text-[#86868B]">–</span>
-              <span className="text-[11px] font-semibold text-[#6E6E73]">
-                Sampai
-              </span>
+            )}
+
+            {periodMode === "month" && (
               <input
-                type="date"
-                value={dateTo}
-                min={dateFrom || undefined}
+                type="month"
+                value={selectedMonth}
                 onChange={(e) => {
-                  setDateTo(e.target.value);
+                  setSelectedMonth(e.target.value);
                   setPage(1);
                 }}
-                aria-label="Tanggal Akhir"
-                className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+                aria-label="Pilih Bulan"
+                className="rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/70 px-3.5 py-1.5 text-[12px] font-semibold text-[#1D1D1F] focus:border-[#0071E3] focus:outline-none cursor-pointer"
               />
-              {(dateFrom || dateTo) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFrom("");
-                    setDateTo("");
+            )}
+
+            {periodMode === "year" && (
+              <AdminDropdown
+                variant="pill"
+                value={selectedYear}
+                onChange={(val) => {
+                  setSelectedYear(val);
+                  setPage(1);
+                }}
+                options={availableYears.map((y) => ({
+                  value: y,
+                  label: `Tahun ${y}`,
+                }))}
+              />
+            )}
+
+            {periodMode === "range" && (
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-full bg-[#F5F5F7] border border-[#D2D2D7]/70 px-3.5 py-1.5 text-[12px]">
+                <span className="text-[11px] font-semibold text-[#6E6E73]">
+                  Dari
+                </span>
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
                     setPage(1);
                   }}
-                  className="ml-1 rounded-full bg-white hover:bg-[#E8F2FF] px-2 py-0.5 text-[10.5px] font-bold text-[#0071E3] transition-colors cursor-pointer"
-                >
-                  Reset
-                </button>
-              )}
-            </div>
+                  aria-label="Tanggal Mulai"
+                  className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+                />
+                <span className="text-[#86868B]">–</span>
+                <span className="text-[11px] font-semibold text-[#6E6E73]">
+                  Sampai
+                </span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Tanggal Akhir"
+                  className="bg-transparent text-[12px] font-semibold text-[#1D1D1F] focus:outline-none cursor-pointer"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Type Sub-Tabs */}
             <div className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F7] p-1">
               {(
                 [
                   { id: "all", label: "Semua" },
-                  { id: "income", label: "Pemasukan Saja" },
-                  { id: "expense", label: "Pengeluaran Saja" },
+                  { id: "income", label: "Kas Masuk" },
+                  { id: "expense", label: "Kas Keluar" },
                 ] as const
               ).map((t) => (
                 <button
@@ -1006,116 +1126,260 @@ export function AdminKeuanganTab({
             </button>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F5F5F7] text-[11.5px] text-[#6E6E73]">
-          <span>
-            Filter Aktif:{" "}
-            <strong className="text-[#1D1D1F]">{activeFilterSummary}</strong>
-          </span>
-          {(selectedBranchId !== "all" ||
-            dateFrom ||
-            dateTo ||
-            filterType !== "all") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedBranchId("all");
-                setDateFrom("");
-                setDateTo("");
-                setFilterType("all");
-                setPage(1);
-              }}
-              className="text-[11px] font-semibold text-[#0071E3] hover:underline cursor-pointer"
-            >
-              Reset Semua Filter
-            </button>
-          )}
-        </div>
       </div>
 
-      {/* 3 Financial Summary Cards (Mengikuti filter aktif di atas halaman) */}
+      {/* ZONA 1: ARUS KAS PERIODE (3 Kartu Utama) */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-        {/* Card 1: Pemasukan */}
+        {/* Card 1: Total Kas Masuk (Sewa + Denda Dibayar) */}
         <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-[#0071E3]">
-                  TOTAL PEMASUKAN
-                </p>
-              </div>
+              <p className="text-[12.5px] font-bold uppercase tracking-widest text-[#0071E3]">
+                TOTAL KAS MASUK
+              </p>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
                 <TrendingUpIcon className="h-4.5 w-4.5" />
               </span>
             </div>
 
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-[#0071E3]">
-              +{formatRupiah(displayedIncome)}
+              +{formatRupiah(analytics.totalKasMasuk)}
             </p>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6E6E73]">Total Transaksi Masuk</span>
-            <span className="rounded-full bg-[#E8F2FF] px-2.5 py-0.5 font-bold text-[#0071E3]">
-              {displayedIncomeCount} Transaksi
-            </span>
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] space-y-1.5 text-[11.5px]">
+            <div className="flex items-center justify-between">
+              <span className="text-[#6E6E73]">Uang Masuk Sewa</span>
+              <span className="font-bold text-[#1D1D1F]">
+                {formatRupiah(analytics.uangMasukSewa)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[#6E6E73]">Denda Dibayar</span>
+              <span className="font-bold text-teal-700">
+                {formatRupiah(analytics.dendaDibayar)}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Card 2: Pengeluaran */}
+        {/* Card 2: Total Kas Keluar (Pengeluaran + Refund Aktual) */}
         <div className="apple-card rounded-3xl bg-white p-6 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-red-600">
-                  TOTAL PENGELUARAN
-                </p>
-              </div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
+              <p className="text-[12.5px] font-bold uppercase tracking-widest text-red-600">
+                TOTAL KAS KELUAR
+              </p>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-red-50 text-red-600">
                 <ReceiptIcon className="h-4.5 w-4.5" />
               </span>
             </div>
 
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-red-600">
-              -{formatRupiah(displayedExpense)}
+              -{formatRupiah(analytics.totalKasKeluar)}
             </p>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-[#F5F5F7] flex items-center justify-between text-[11.5px]">
-            <span className="text-[#6E6E73]">Catatan Beban Keluar</span>
-            <span className="rounded-full bg-red-50 px-2.5 py-0.5 font-bold text-red-600">
-              {displayedExpenseCount} Catatan
-            </span>
+          <div className="mt-4 pt-3 border-t border-[#F5F5F7] space-y-1.5 text-[11.5px]">
+            <div className="flex items-center justify-between">
+              <span className="text-[#6E6E73]">Pengeluaran Operasional</span>
+              <span className="font-bold text-[#1D1D1F]">
+                {formatRupiah(analytics.totalPengeluaran)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[#6E6E73]">Refund Aktual</span>
+              <span className="font-bold text-red-600">
+                {formatRupiah(analytics.totalRefund)}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Card 3: Saldo Bersih */}
+        {/* Card 3: Saldo Kas Bersih */}
         <div className="rounded-3xl apple-deep-blue-banner p-6 text-white flex flex-col justify-between shadow-md">
           <div>
             <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[14px] font-bold uppercase tracking-widest text-sky-300">
-                  SALDO BERSIH (NET CASHFLOW)
-                </p>
-              </div>
+              <p className="text-[12.5px] font-bold uppercase tracking-widest text-sky-300">
+                SALDO KAS BERSIH
+              </p>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F2FF] text-[#0071E3]">
                 <WalletIcon className="h-4.5 w-4.5" />
               </span>
             </div>
 
             <p className="mt-2.5 text-2xl sm:text-3xl font-bold text-white">
-              {formatRupiah(netCashflow)}
+              {formatRupiah(analytics.saldoKasBersih)}
             </p>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11.5px]">
-            <span className="text-white/80">Rasio Efisiensi Beban</span>
-            <span className="font-bold text-sky-300">{expenseRatio}%</span>
+          <div className="mt-4 pt-3 border-t border-white/15 space-y-1 text-[11.5px]">
+            <div className="flex items-center justify-between">
+              <span className="text-white/80">Rasio Kas Keluar / Masuk</span>
+              <span className="font-bold text-sky-300">{expenseRatio}%</span>
+            </div>
+            <div className="flex items-center justify-between text-[10.5px] text-white/70">
+              <span>Periode Laporan</span>
+              <span>{periodLabel}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Statistik & Tren Pendapatan Bulanan (Sinkron dengan filter cabang atas; tetap tampil di Dashboard juga) */}
+      {/* ZONA 2: PIUTANG, KEWAJIBAN REFUND, NON-KAS & BREAKDOWN PENGELUARAN (RINGKAS TANPA PENGULANGAN) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7 flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 flex-1">
+            {/* 1. Total Piutang Aktif (Lintas Periode — gabungan Sewa + Denda) */}
+            <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-1.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-amber-700">
+                    Piutang Aktif
+                  </p>
+                </div>
+                <p className="mt-2 text-lg sm:text-xl font-bold text-amber-700">
+                  {formatRupiah(analytics.totalPiutangSaatIni)}
+                </p>
+              </div>
+              <div className="mt-3 pt-2.5 border-t border-[#F5F5F7] space-y-1 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#6E6E73]">
+                    Sewa ({analytics.jumlahTransaksiPiutangSewa} trx)
+                  </span>
+                  <span className="font-bold text-[#1D1D1F]">
+                    {formatRupiah(analytics.piutangSewaSaatIni)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#6E6E73]">
+                    Denda ({analytics.jumlahTransaksiPiutangDenda} trx)
+                  </span>
+                  <span className="font-bold text-amber-700">
+                    {formatRupiah(analytics.piutangDendaSaatIni)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Kewajiban Refund Belum Bayar (Lintas Periode) */}
+            <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-1.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-red-600">
+                    Kewajiban Refund
+                  </p>
+                </div>
+                <p className="mt-2 text-lg sm:text-xl font-bold text-red-600">
+                  {formatRupiah(analytics.utangRefundSaatIni)}
+                </p>
+              </div>
+              <p className="mt-3 pt-2.5 border-t border-[#F5F5F7] text-[11px] text-[#6E6E73]">
+                {analytics.jumlahTransaksiUtangRefund} pembatalan menunggu transfer
+              </p>
+            </div>
+
+            {/* 3. Potongan Pembatalan (Non-Kas Periode) */}
+            <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-1.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#6E6E73]">
+                    Potongan Pembatalan
+                  </p>
+                </div>
+                <p className="mt-2 text-lg sm:text-xl font-bold text-[#1D1D1F]">
+                  {formatRupiah(analytics.pendapatanPotonganPembatalan)}
+                </p>
+              </div>
+              <p className="mt-3 pt-2.5 border-t border-[#F5F5F7] text-[11px] text-[#6E6E73]">
+                {analytics.jumlahPembatalanPeriode} pembatalan
+              </p>
+            </div>
+
+            {/* 4. Total Diskon (Non-Kas Periode) */}
+            <div className="apple-card rounded-2xl sm:rounded-3xl bg-white p-4 sm:p-5 flex flex-col justify-between">
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-1.5">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700">
+                    Total Diskon
+                  </p>
+                </div>
+                <p className="mt-2 text-lg sm:text-xl font-bold text-indigo-700">
+                  {formatRupiah(analytics.diskonPeriode)}
+                </p>
+              </div>
+              <p className="mt-3 pt-2.5 border-t border-[#F5F5F7] text-[11px] text-[#6E6E73]">
+                Potongan promo
+              </p>
+            </div>
+          </div>
+
+          {analytics.utangRefundRentals.length > 0 && onEditRental && (
+            <div className="apple-card rounded-2xl bg-red-50 border border-red-200 px-4 py-3 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold text-red-700">
+                Catat Refund Cepat:
+              </span>
+              {analytics.utangRefundRentals.slice(0, 5).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => onEditRental(r)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-red-600 border border-red-200 px-3 py-1 text-[11px] font-semibold text-red-700 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span>
+                    {r.customers?.nama || "Pelanggan"} ({r.iphones?.nama_unit || "Unit"})
+                  </span>
+                  <span>→</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Breakdown Pengeluaran per Kategori */}
+        <div className="lg:col-span-5 apple-card rounded-3xl bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[13.5px] font-bold text-[#1D1D1F]">
+              Breakdown Pengeluaran per Kategori
+            </h3>
+            <span className="text-[11px] font-semibold text-red-600">
+              {formatRupiah(analytics.totalPengeluaran)}
+            </span>
+          </div>
+
+          {analytics.expenseCategories.length === 0 ? (
+            <p className="py-5 text-center text-[12px] text-[#86868B]">
+              Belum ada pengeluaran operasional.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {analytics.expenseCategories.slice(0, 5).map((cat) => (
+                <div key={cat.kategori} className="space-y-1">
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="font-semibold text-[#1D1D1F] truncate">
+                      {cat.kategori}{" "}
+                      <span className="font-normal text-[#86868B]">
+                        ({cat.jumlah})
+                      </span>
+                    </span>
+                    <span className="font-bold text-red-600 shrink-0">
+                      {formatRupiah(cat.nominal)} ({cat.persen}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#F5F5F7] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-red-500/80"
+                      style={{ width: `${Math.max(4, cat.persen)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Statistik & Tren Pendapatan Bulanan (Sinkron dengan filter cabang atas & tanggal aktual event) */}
       <AdminMonthlyStatsSection
         branches={branches}
         rentals={rentals}
@@ -1123,18 +1387,16 @@ export function AdminKeuanganTab({
         externalBranchId={selectedBranchId}
       />
 
-      {/* Ledger Table */}
+      {/* Buku Kas Aktual */}
       <div className="apple-card rounded-3xl bg-white">
-        {/* Table Header */}
         <div className="p-5 border-b border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="inline-flex items-center gap-2 text-[15px] font-bold text-[#1D1D1F]">
               <WalletIcon className="h-4.5 w-4.5 text-[#0071E3]" />
-              <span>Buku Kas &amp; Riwayat Arus Kas</span>
+              <span>Buku Kas &amp; Riwayat Arus Kas Aktual</span>
             </h3>
             <span className="rounded-full bg-[#F5F5F7] px-2.5 py-0.5 text-[10.5px] font-semibold text-[#6E6E73]">
-              {paginatedEntries.length} Ditampilkan dari{" "}
-              {filteredEntries.length}
+              {paginatedEntries.length} Ditampilkan dari {filteredEntries.length}
             </span>
           </div>
 
@@ -1159,12 +1421,12 @@ export function AdminKeuanganTab({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#F5F5F7] text-[10.5px] font-bold uppercase tracking-wider text-[#86868B]">
-                <th className="py-4 px-5">Tanggal &amp; Waktu</th>
-                <th className="py-4 px-4">Cabang Outlet</th>
-                <th className="py-4 px-4">Deskripsi Transaksi</th>
-                <th className="py-4 px-4 text-right">Pemasukan (Income)</th>
-                <th className="py-4 px-4 text-right">Pengeluaran (Expense)</th>
-                <th className="py-4 px-5 text-right">Saldo Akumulasi</th>
+                <th className="py-4 px-5">Tanggal Event</th>
+                <th className="py-4 px-4">Cabang</th>
+                <th className="py-4 px-4">Klasifikasi &amp; Deskripsi</th>
+                <th className="py-4 px-4 text-right">Kas Masuk</th>
+                <th className="py-4 px-4 text-right">Kas Keluar</th>
+                <th className="py-4 px-5 text-right">Saldo Kas</th>
                 <th className="py-4 px-4 text-right">Aksi</th>
               </tr>
             </thead>
@@ -1175,106 +1437,171 @@ export function AdminKeuanganTab({
                     colSpan={7}
                     className="py-12 text-center text-[#86868B]"
                   >
-                    Belum ada catatan arus kas pada filter ini.
+                    Belum ada catatan arus kas aktual pada filter ini.
                   </td>
                 </tr>
               ) : (
-                paginatedEntries.map((item) => (
-                  <tr
-                    key={item.id}
-                    className="hover:bg-[#F5F5F7]/50 transition-colors"
-                  >
-                    <td className="py-4 px-5 whitespace-nowrap">
-                      <p className="font-semibold text-[#1D1D1F]">
-                        {formatShortDateId(item.dateStr)}
-                      </p>
-                      <p className="text-[11px] text-[#86868B]">
-                        {item.type === "income" ? "Sistem Sewa" : "Jurnal Kas"}
-                      </p>
-                    </td>
+                paginatedEntries.map((item) => {
+                  const badge = getCashbookBadgeMeta(item.tipe);
+                  const rentalObj = item.rentalId
+                    ? rentalById.get(item.rentalId)
+                    : undefined;
+                  const expenseObj = item.expenseId
+                    ? expenseById.get(item.expenseId)
+                    : undefined;
+                  const proofs = expenseObj
+                    ? normalizeProofAttachments(
+                        expenseObj.bukti_pengeluaran,
+                        "expense-proofs"
+                      )
+                    : rentalObj
+                    ? normalizeProofAttachments(
+                        rentalObj.bukti_pembayaran,
+                        "rental-proofs"
+                      )
+                    : [];
+                  const proofBucket: ProofBucket = expenseObj
+                    ? "expense-proofs"
+                    : "rental-proofs";
 
-                    <td className="py-4 px-4 whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-3 py-1 text-[11px] font-semibold text-[#1D1D1F]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3]" />
-                        {item.branchName}
-                      </span>
-                    </td>
+                  return (
+                    <tr
+                      key={item.id}
+                      className="hover:bg-[#F5F5F7]/50 transition-colors"
+                    >
+                      <td className="py-4 px-5 whitespace-nowrap">
+                        <p className="font-semibold text-[#1D1D1F]">
+                          {formatShortDateId(item.tanggal)}
+                        </p>
+                        <p className="text-[10.5px] text-[#86868B]">
+                          {item.arah === "non_kas"
+                            ? "Non-Kas"
+                            : expenseObj
+                            ? "Pengeluaran"
+                            : "Transaksi Sewa"}
+                        </p>
+                      </td>
 
-                    <td className="py-4 px-4">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-bold text-[#1D1D1F]">{item.title}</p>
-                        {item.proofs.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setViewingProofs({
-                                title:
-                                  item.type === "expense"
-                                    ? `Bukti Pengeluaran — ${item.title}`
-                                    : `Bukti Pembayaran — ${item.title}`,
-                                subtitle: `${formatShortDateId(
-                                  item.dateStr
-                                )} • ${item.branchName} • ${formatRupiah(
-                                  item.amount
-                                )}`,
-                                bucket: item.proofBucket,
-                                proofs: item.proofs,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2 py-0.5 text-[10px] font-bold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                      <td className="py-4 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F7] px-3 py-1 text-[11px] font-semibold text-[#1D1D1F]">
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#0071E3]" />
+                          {item.branchName}
+                        </span>
+                      </td>
+
+                      <td className="py-4 px-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}
                           >
-                            <CameraIcon className="h-3 w-3" />
-                            <span>{item.proofs.length} Bukti</span>
-                          </button>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[#86868B] mt-0.5">
-                        {item.subtitle}
-                      </p>
-                    </td>
-
-                    <td className="py-4 px-4 text-right font-bold text-[#0071E3] whitespace-nowrap">
-                      {item.type === "income"
-                        ? `+${formatRupiah(item.amount)}`
-                        : "—"}
-                    </td>
-
-                    <td className="py-4 px-4 text-right font-bold text-red-600 whitespace-nowrap">
-                      {item.type === "expense"
-                        ? `-${formatRupiah(item.amount)}`
-                        : "—"}
-                    </td>
-
-                    <td className="py-4 px-5 text-right font-semibold text-[#1D1D1F] whitespace-nowrap">
-                      {formatRupiah(item.runningBalance)}
-                    </td>
-
-                    <td className="py-4 px-4 text-right whitespace-nowrap">
-                      {item.rawExpense ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onEditExpense(item.rawExpense!)}
-                            title="Edit Pengeluaran"
-                            className="inline-flex items-center justify-center rounded-lg bg-[#E8F2FF] hover:bg-[#0071E3] p-1.5 text-[#0071E3] hover:text-white transition-colors cursor-pointer"
-                          >
-                            <EditIcon className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteExpense(item.rawExpense!.id)}
-                            title="Hapus Pengeluaran"
-                            className="inline-flex items-center justify-center rounded-lg bg-[#E8F2FF] hover:bg-red-500 p-1.5 text-[#0071E3] hover:text-white transition-colors cursor-pointer"
-                          >
-                            <TrashIcon className="h-3.5 w-3.5" />
-                          </button>
+                            {badge.label}
+                          </span>
+                          <p className="font-bold text-[#1D1D1F]">
+                            {item.judul}
+                          </p>
+                          {proofs.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setViewingProofs({
+                                  title: expenseObj
+                                    ? `Bukti Pengeluaran — ${item.judul}`
+                                    : `Bukti Pembayaran — ${item.subjudul}`,
+                                  subtitle: `${formatShortDateId(
+                                    item.tanggal
+                                  )} • ${item.branchName} • ${formatRupiah(
+                                    Math.abs(item.nominal)
+                                  )}`,
+                                  bucket: proofBucket,
+                                  proofs,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-full bg-[#E8F2FF] hover:bg-[#0071E3] px-2 py-0.5 text-[10px] font-bold text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                            >
+                              <CameraIcon className="h-3 w-3" />
+                              <span>{proofs.length} Bukti</span>
+                            </button>
+                          )}
                         </div>
-                      ) : (
-                        <span className="text-[11px] text-[#86868B]">Auto</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                        <p className="text-[11px] text-[#86868B] mt-0.5">
+                          {item.subjudul}
+                          {item.catatan ? ` • ${item.catatan}` : ""}
+                        </p>
+                      </td>
+
+                      <td className="py-4 px-4 text-right font-bold whitespace-nowrap">
+                        {item.arah === "masuk" ? (
+                          <span
+                            className={
+                              item.nominal < 0
+                                ? "text-amber-700"
+                                : "text-[#0071E3]"
+                            }
+                          >
+                            {item.nominal >= 0
+                              ? `+${formatRupiah(item.nominal)}`
+                              : `-${formatRupiah(Math.abs(item.nominal))}`}
+                          </span>
+                        ) : item.arah === "non_kas" ? (
+                          <span className="text-[11px] font-semibold text-[#86868B]">
+                            Non-Kas:{" "}
+                            {item.selisih !== undefined
+                              ? `${item.selisih >= 0 ? "+" : "-"}${formatRupiah(
+                                  Math.abs(item.selisih)
+                                )}`
+                              : formatRupiah(item.nominal)}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+
+                      <td className="py-4 px-4 text-right font-bold text-red-600 whitespace-nowrap">
+                        {item.arah === "keluar"
+                          ? `-${formatRupiah(Math.abs(item.nominal))}`
+                          : "—"}
+                      </td>
+
+                      <td className="py-4 px-5 text-right font-semibold text-[#1D1D1F] whitespace-nowrap">
+                        {formatRupiah(item.saldoBerjalan ?? 0)}
+                      </td>
+
+                      <td className="py-4 px-4 text-right whitespace-nowrap">
+                        {expenseObj ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onEditExpense(expenseObj)}
+                              title="Edit Pengeluaran"
+                              className="inline-flex items-center justify-center rounded-lg bg-[#E8F2FF] hover:bg-[#0071E3] p-1.5 text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                            >
+                              <EditIcon className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteExpense(expenseObj.id)}
+                              title="Hapus Pengeluaran"
+                              className="inline-flex items-center justify-center rounded-lg bg-[#E8F2FF] hover:bg-red-500 p-1.5 text-[#0071E3] hover:text-white transition-colors cursor-pointer"
+                            >
+                              <TrashIcon className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : rentalObj && onEditRental ? (
+                          <button
+                            type="button"
+                            onClick={() => onEditRental(rentalObj)}
+                            title="Buka Detail Transaksi"
+                            className="inline-flex items-center justify-center rounded-lg bg-[#F5F5F7] hover:bg-[#0071E3] px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F] hover:text-white transition-colors cursor-pointer"
+                          >
+                            Detail
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-[#86868B]">Auto</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -1284,12 +1611,10 @@ export function AdminKeuanganTab({
         <div className="px-5 py-4 border-t border-[#F5F5F7] flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#6E6E73]">
           <span>
             Menampilkan{" "}
-            <strong className="text-[#1D1D1F]">
-              {paginatedEntries.length}
-            </strong>{" "}
+            <strong className="text-[#1D1D1F]">{paginatedEntries.length}</strong>{" "}
             dari{" "}
             <strong className="text-[#1D1D1F]">{filteredEntries.length}</strong>{" "}
-            catatan transaksi
+            catatan
           </span>
 
           {pageSizeOption !== "all" && (

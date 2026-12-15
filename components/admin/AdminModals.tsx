@@ -42,16 +42,20 @@ import {
 import {
   Branch,
   CustomerRecord,
-  encodeCatatanWithFine,
   ExpenseRecord,
   extractRentalFine,
+  formatShortDateId,
+  getPaidFineAmount,
+  getRemainingCancelRefund,
   getRentalCancellationBreakdown,
   IphoneUnit,
+  normalizePaymentHistory,
   normalizeProofAttachments,
   PriceVariant,
   ProofAttachment,
   RentalTransaction,
 } from "@/lib/admin-types";
+import { getWibTodayDateKey } from "@/lib/finance-analytics";
 import {
   PendingProofFile,
   ProofUploadField,
@@ -2150,15 +2154,27 @@ function RentalModalInner({
   onSaved,
 }: RentalModalProps) {
   const [initDefaults] = useState(() => {
-    const today = new Date();
-    const tomorrow = new Date(today);
-    tomorrow.setDate(today.getDate() + 1);
-    const todayStr = today.toISOString().slice(0, 10);
-    const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+    const todayStr = getWibTodayDateKey();
+    const todayParts = todayStr.split("-").map(Number);
+    const tomorrowDate = new Date(
+      Date.UTC(todayParts[0], todayParts[1] - 1, todayParts[2] + 1)
+    );
+    const tomorrowStr = tomorrowDate.toISOString().slice(0, 10);
 
     if (initialRental) {
       const { fineAmount, cleanCatatan } = extractRentalFine(initialRental);
+      const history = normalizePaymentHistory(initialRental.riwayat_pembayaran);
+      const lastDpEvent = [...history]
+        .reverse()
+        .find(
+          (ev) =>
+            (ev.tipe === "dp" || ev.tipe === "pelunasan") &&
+            ev.arah === "masuk" &&
+            Boolean(ev.tanggal)
+        );
       return {
+        todayStr,
+        lastDpDate: lastDpEvent?.tanggal || todayStr,
         namaPelanggan: initialRental.customers?.nama || "",
         noWhatsapp: initialRental.customers?.no_whatsapp || "",
         jaminan: initialRental.jaminan || "",
@@ -2173,6 +2189,7 @@ function RentalModalInner({
         totalBayar: String(initialRental.total_bayar),
         dp: String(initialRental.dp),
         denda: fineAmount > 0 ? String(fineAmount) : "",
+        initialFineAmount: fineAmount,
         statusSewa: initialRental.status_sewa,
         catatan: cleanCatatan,
       };
@@ -2183,7 +2200,7 @@ function RentalModalInner({
     const branchUnits = iphones.filter(
       (u) => u.branch_id === defaultBranch && u.status === "aktif"
     );
-    const firstUnit = branchUnits[0] || iphones[0] || null;
+    const firstUnit = branchUnits[0] || iphones.find((u) => u.status === "aktif") || null;
     const unitVars = firstUnit
       ? priceVariants.filter((v) => v.iphone_id === firstUnit.id && v.is_active)
       : [];
@@ -2196,6 +2213,8 @@ function RentalModalInner({
     );
 
     return {
+      todayStr,
+      lastDpDate: todayStr,
       namaPelanggan: "",
       noWhatsapp: "",
       jaminan: "KTP Asli / KTM Mahasiswa",
@@ -2210,6 +2229,7 @@ function RentalModalInner({
       totalBayar: String(initialPrice),
       dp: String(initialPrice),
       denda: "",
+      initialFineAmount: 0,
       statusSewa: "terjadwal" as const,
       catatan: "Kondisi mulus 100%, termasuk kabel USB-C & case pelindung.",
     };
@@ -2245,6 +2265,45 @@ function RentalModalInner({
   const [totalBayar, setTotalBayar] = useState<string>(initDefaults.totalBayar);
   const [dp, setDp] = useState<string>(initDefaults.dp);
   const [denda, setDenda] = useState<string>(initDefaults.denda);
+  const [bayarDenda, setBayarDenda] = useState<string>("");
+  const [tanggalPembayaran, setTanggalPembayaran] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [tanggalDiskon, setTanggalDiskon] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [tanggalDenda, setTanggalDenda] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [tanggalPembayaranDenda, setTanggalPembayaranDenda] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [catatanPembayaran, setCatatanPembayaran] = useState<string>("");
+
+  // Override harga negosiasi eksplisit
+  const [allowPriceOverride, setAllowPriceOverride] = useState(false);
+  const [alasanOverrideHarga, setAlasanOverrideHarga] = useState("");
+
+  // Koreksi penurunan DP terkontrol
+  const [allowDpCorrection, setAllowDpCorrection] = useState(false);
+  const [jenisKoreksiDp, setJenisKoreksiDp] = useState<
+    "koreksi_input" | "refund_kelebihan"
+  >("koreksi_input");
+  const [tanggalKoreksiAsal, setTanggalKoreksiAsal] = useState<string>(
+    initDefaults.lastDpDate
+  );
+  const [alasanKoreksi, setAlasanKoreksi] = useState<string>("");
+
+  // Pembatalan & pencatatan refund aktual terpisah
+  const [tanggalBatal, setTanggalBatal] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [refundSudahDibayar, setRefundSudahDibayar] = useState<boolean>(false);
+  const [tanggalRefund, setTanggalRefund] = useState<string>(
+    initDefaults.todayStr
+  );
+  const [nominalRefund, setNominalRefund] = useState<string>("");
+
   const [statusSewa, setStatusSewa] = useState<
     "terjadwal" | "sedang_disewa" | "selesai" | "dibatalkan"
   >(initDefaults.statusSewa);
@@ -2479,9 +2538,84 @@ function RentalModalInner({
     applyAutoReturn(v);
   }
 
-  const numTotal = Number(totalBayar) || 0;
-  const numDp = Number(dp) || 0;
+  const numTotal = Math.max(0, Number(totalBayar) || 0);
+  const numDp = Math.max(0, Number(dp) || 0);
   const numDenda = Math.max(0, Math.round(Number(denda) || 0));
+  const numBayarDenda = Math.max(0, Math.round(Number(bayarDenda) || 0));
+  const numNominalRefund = Math.max(0, Math.round(Number(nominalRefund) || 0));
+
+  const initialDp = initialRental ? Math.max(0, Number(initialRental.dp) || 0) : 0;
+  const initialTotal = initialRental ? Math.max(0, Number(initialRental.total_bayar) || 0) : 0;
+
+  const isAlreadyCancelled = Boolean(
+    initialRental && initialRental.status_sewa === "dibatalkan"
+  );
+  const isTransitioningToCancel = Boolean(
+    initialRental &&
+      initialRental.status_sewa !== "dibatalkan" &&
+      statusSewa === "dibatalkan"
+  );
+  const isFinancialLocked = isTransitioningToCancel;
+
+  const paymentHistory = useMemo(
+    () =>
+      initialRental
+        ? normalizePaymentHistory(initialRental.riwayat_pembayaran)
+        : [],
+    [initialRental]
+  );
+
+  const paidFineSoFar = useMemo(
+    () => (initialRental ? getPaidFineAmount(initialRental) : 0),
+    [initialRental]
+  );
+  const remainingFineDue = Math.max(0, numDenda - paidFineSoFar);
+
+  const cancelRefundStatus = useMemo(
+    () =>
+      initialRental
+        ? getRemainingCancelRefund(initialRental)
+        : { hakRefund: 0, sudahDirefund: 0, sisaRefund: 0 },
+    [initialRental]
+  );
+
+  const expectedVariantPrice = selectedVariantObj
+    ? getEffectivePrice(selectedVariantObj)
+    : null;
+  const expectedVariantNormalPrice = selectedVariantObj
+    ? Number(selectedVariantObj.harga) || 0
+    : null;
+
+  const isVariantOrPriceChanged = Boolean(
+    !initialRental ||
+      priceVariantId !== initialRental.price_variant_id ||
+      numTotal !== initialTotal
+  );
+  const needsPriceOverride = Boolean(
+    !isFinancialLocked &&
+      isVariantOrPriceChanged &&
+      expectedVariantPrice !== null &&
+      numTotal !== expectedVariantPrice
+  );
+
+  const snapshotNormalPrice =
+    initialRental &&
+    priceVariantId === initialRental.price_variant_id &&
+    initialRental.harga_normal !== undefined &&
+    initialRental.harga_normal !== null
+      ? Number(initialRental.harga_normal)
+      : expectedVariantNormalPrice;
+
+  const estimatedDiscount =
+    snapshotNormalPrice !== null
+      ? Math.max(0, snapshotNormalPrice - numTotal)
+      : null;
+
+  const isDpIncreasing = Boolean(
+    (!initialRental && numDp > 0) || (initialRental && numDp > initialDp)
+  );
+  const isDpDecreasing = Boolean(initialRental && numDp < initialDp);
+
   const sisaBayar = Math.max(0, numTotal - numDp);
   const paymentStatus: "belum_bayar" | "dp" | "lunas" =
     numTotal > 0 && numDp >= numTotal
@@ -2493,14 +2627,17 @@ function RentalModalInner({
   const cancelBreakdown = useMemo(
     () =>
       getRentalCancellationBreakdown({
-        total_bayar: numTotal,
-        dp: numDp,
-        status_pembayaran: paymentStatus,
+        total_bayar: initialRental ? initialTotal : numTotal,
+        dp: initialRental ? initialDp : numDp,
+        status_pembayaran: initialRental
+          ? initialRental.status_pembayaran
+          : paymentStatus,
       }),
-    [numTotal, numDp, paymentStatus]
+    [initialRental, initialTotal, initialDp, numTotal, numDp, paymentStatus]
   );
 
   function handleSelectPaymentStatus(next: "belum_bayar" | "dp" | "lunas") {
+    if (isFinancialLocked) return;
     if (next === "lunas") {
       setDp(String(numTotal));
     } else if (next === "belum_bayar") {
@@ -2527,7 +2664,7 @@ function RentalModalInner({
 
   async function handleFormSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!branchId || !iphoneId || !priceVariantId) {
+    if (!isAlreadyCancelled && (!branchId || !iphoneId || !priceVariantId)) {
       setError(
         "Pastikan Cabang, Unit iPhone, dan Varian Paket Sewa telah dipilih."
       );
@@ -2543,6 +2680,70 @@ function RentalModalInner({
         setError(waCheck.error || "Nomor WhatsApp pelanggan tidak valid.");
         return;
       }
+    }
+
+    if (needsPriceOverride) {
+      if (!allowPriceOverride) {
+        setError(
+          `Total bayar (${formatRupiah(numTotal)}) berbeda dari tarif aktif varian (${formatRupiah(
+            expectedVariantPrice || 0
+          )}). Centang "Override Harga Negosiasi" dan isi alasan minimal 5 karakter.`
+        );
+        return;
+      }
+      if (alasanOverrideHarga.trim().length < 5) {
+        setError("Alasan override harga minimal 5 karakter wajib diisi.");
+        return;
+      }
+    }
+
+    if (isDpDecreasing && !isFinancialLocked) {
+      if (!allowDpCorrection) {
+        setError(
+          `Nominal DP tidak bisa diturunkan dari ${formatRupiah(
+            initialDp
+          )} tanpa mengaktifkan opsi "Koreksi / Turunkan Nominal Pembayaran".`
+        );
+        return;
+      }
+      if (alasanKoreksi.trim().length < 5) {
+        setError("Alasan koreksi pembayaran minimal 5 karakter wajib diisi.");
+        return;
+      }
+    }
+
+    if (!isFinancialLocked) {
+      if (numDenda < paidFineSoFar) {
+        setError(
+          `Denda ditetapkan tidak boleh lebih kecil dari denda yang sudah dibayar (${formatRupiah(
+            paidFineSoFar
+          )}).`
+        );
+        return;
+      }
+      if (numBayarDenda > remainingFineDue) {
+        setError(
+          `Pembayaran denda (${formatRupiah(
+            numBayarDenda
+          )}) melebihi sisa piutang denda (${formatRupiah(remainingFineDue)}).`
+        );
+        return;
+      }
+    }
+
+    if (
+      isAlreadyCancelled &&
+      statusSewa === "dibatalkan" &&
+      numNominalRefund > cancelRefundStatus.sisaRefund
+    ) {
+      setError(
+        `Nominal refund (${formatRupiah(
+          numNominalRefund
+        )}) melebihi sisa hak refund (${formatRupiah(
+          cancelRefundStatus.sisaRefund
+        )}).`
+      );
+      return;
     }
 
     setSaving(true);
@@ -2574,10 +2775,25 @@ function RentalModalInner({
       ];
 
       if (initialRental) {
-        const res = await fetch(`/api/rentals/${initialRental.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+        let patchPayload: Record<string, unknown>;
+
+        if (isTransitioningToCancel) {
+          // Transisi ke dibatalkan: kirim payload pembatalan bersih agar delegasi ke cancel_rental_transaction_v2
+          patchPayload = {
+            status_sewa: "dibatalkan",
+            tanggal_batal: tanggalBatal || initDefaults.todayStr,
+            refund_sudah_dibayar:
+              cancelBreakdown.refundAmount > 0 ? refundSudahDibayar : false,
+            catatan: catatan.trim() || null,
+            bukti_pembayaran: finalProofs,
+          };
+          if (refundSudahDibayar && cancelBreakdown.refundAmount > 0) {
+            patchPayload.tanggal_refund =
+              tanggalRefund || tanggalBatal || initDefaults.todayStr;
+          }
+        } else {
+          // Update normal (berlaku juga untuk transaksi dibatalkan yang masih boleh diedit atau diaktifkan lagi)
+          patchPayload = {
             branch_id: branchId,
             iphone_id: iphoneId,
             price_variant_id: priceVariantId,
@@ -2590,9 +2806,68 @@ function RentalModalInner({
             status_sewa: statusSewa,
             lokasi_penggunaan: lokasiPenggunaan.trim() || null,
             jaminan: jaminan.trim() || null,
-            catatan: encodeCatatanWithFine(catatan, numDenda),
+            catatan: catatan.trim() || null,
             bukti_pembayaran: finalProofs,
-          }),
+          };
+
+          if (
+            isAlreadyCancelled &&
+            statusSewa === "dibatalkan" &&
+            numNominalRefund > 0
+          ) {
+            patchPayload.nominal_refund = numNominalRefund;
+            patchPayload.tanggal_refund = tanggalRefund || initDefaults.todayStr;
+            if (catatanPembayaran.trim()) {
+              patchPayload.catatan_pembayaran = catatanPembayaran.trim();
+            }
+          }
+
+          if (needsPriceOverride && allowPriceOverride) {
+            patchPayload.allow_price_override = true;
+            patchPayload.alasan_override_harga = alasanOverrideHarga.trim();
+            patchPayload.tanggal_diskon = tanggalDiskon || initDefaults.todayStr;
+          } else if (isVariantOrPriceChanged) {
+            patchPayload.tanggal_diskon = tanggalDiskon || initDefaults.todayStr;
+          }
+
+          if (isDpIncreasing) {
+            patchPayload.tanggal_pembayaran =
+              tanggalPembayaran || initDefaults.todayStr;
+            if (catatanPembayaran.trim()) {
+              patchPayload.catatan_pembayaran = catatanPembayaran.trim();
+            }
+          } else if (isDpDecreasing) {
+            patchPayload.allow_dp_correction = true;
+            patchPayload.jenis_koreksi_dp = jenisKoreksiDp;
+            patchPayload.alasan_koreksi = alasanKoreksi.trim();
+            if (jenisKoreksiDp === "koreksi_input") {
+              patchPayload.tanggal_koreksi_asal =
+                tanggalKoreksiAsal || initDefaults.lastDpDate;
+            } else {
+              patchPayload.tanggal_pembayaran =
+                tanggalPembayaran || initDefaults.todayStr;
+            }
+          }
+
+          const fineChanged = numDenda !== initDefaults.initialFineAmount;
+          if (fineChanged) {
+            patchPayload.denda = numDenda;
+            patchPayload.tanggal_denda = tanggalDenda || initDefaults.todayStr;
+          }
+          if (numBayarDenda > 0) {
+            patchPayload.bayar_denda = numBayarDenda;
+            patchPayload.tanggal_pembayaran_denda =
+              tanggalPembayaranDenda || initDefaults.todayStr;
+            if (catatanPembayaran.trim()) {
+              patchPayload.catatan_pembayaran = catatanPembayaran.trim();
+            }
+          }
+        }
+
+        const res = await fetch(`/api/rentals/${initialRental.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patchPayload),
         });
         const json = await res.json();
         if (!res.ok || !json.success) {
@@ -2622,9 +2897,23 @@ function RentalModalInner({
             statusSewa === "sedang_disewa" ? "sedang_disewa" : "terjadwal",
           lokasi_penggunaan: lokasiPenggunaan.trim() || null,
           jaminan: jaminan.trim() || null,
-          catatan: encodeCatatanWithFine(catatan, numDenda),
+          catatan: catatan.trim() || null,
           bukti_pembayaran: finalProofs,
+          tanggal_pembayaran: tanggalPembayaran || initDefaults.todayStr,
+          tanggal_diskon: tanggalDiskon || initDefaults.todayStr,
+          denda: numDenda,
+          bayar_denda: numBayarDenda,
+          tanggal_denda: numDenda > 0 ? tanggalDenda || initDefaults.todayStr : null,
+          tanggal_pembayaran_denda:
+            numBayarDenda > 0
+              ? tanggalPembayaranDenda || initDefaults.todayStr
+              : null,
         };
+
+        if (needsPriceOverride && allowPriceOverride) {
+          payload.allow_price_override = true;
+          payload.alasan_override_harga = alasanOverrideHarga.trim();
+        }
 
         if (defaultConversationId) {
           payload.chat_conversation_id = defaultConversationId;
@@ -3117,7 +3406,7 @@ function RentalModalInner({
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B]">
-                3. DETAIL PEMBAYARAN
+                3. DETAIL PEMBAYARAN &amp; DENDA
               </p>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
@@ -3137,14 +3426,39 @@ function RentalModalInner({
             </div>
 
             <div className="rounded-2xl bg-[#F5F5F7] p-4 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[13px] font-medium text-[#0071E3]">
-                  Total Harga Sewa
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-[13px] font-medium text-[#0071E3]">
+                    Total Harga Sewa
+                  </span>
+                  {snapshotNormalPrice !== null && (
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-[#6E6E73]">
+                      <span>Normal: {formatRupiah(snapshotNormalPrice)}</span>
+                      {estimatedDiscount !== null && estimatedDiscount > 0 && (
+                        <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.2 text-[10px] font-bold text-emerald-700">
+                          Diskon: {formatRupiah(estimatedDiscount)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {initialRental &&
+                    initialRental.harga_normal === null &&
+                    priceVariantId === initialRental.price_variant_id && (
+                      <p className="text-[10.5px] text-[#86868B] mt-0.5">
+                        Transaksi historis (snapshot harga normal awal tidak tercatat)
+                      </p>
+                    )}
+                </div>
                 <span className="text-[16px] font-bold text-[#0071E3]">
                   {formatRupiah(numTotal)}
                 </span>
               </div>
+
+              {isTransitioningToCancel && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800">
+                  Mode pembatalan aktif. Simpan pembatalan terlebih dahulu agar perhitungan potongan 25% &amp; hak refund tercatat bersih (transaksi tetap dapat diedit kembali setelah dibatalkan).
+                </div>
+              )}
 
               {/* Status Pembayaran Selector (Belum Bayar / DP / Lunas) */}
               <div>
@@ -3164,8 +3478,11 @@ function RentalModalInner({
                       <button
                         key={st.id}
                         type="button"
+                        disabled={isFinancialLocked}
                         onClick={() => handleSelectPaymentStatus(st.id)}
-                        className={`rounded-xl py-2 px-3 text-[12px] font-semibold transition-all cursor-pointer border ${
+                        className={`rounded-xl py-2 px-3 text-[12px] font-semibold transition-all border disabled:opacity-50 ${
+                          isFinancialLocked ? "cursor-not-allowed" : "cursor-pointer"
+                        } ${
                           active
                             ? st.id === "lunas"
                               ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
@@ -3191,9 +3508,10 @@ function RentalModalInner({
                     type="number"
                     min={0}
                     required
+                    disabled={isFinancialLocked}
                     value={totalBayar}
                     onChange={(e) => setTotalBayar(e.target.value)}
-                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-bold text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-bold text-[#1D1D1F] disabled:opacity-60 border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
                 </div>
 
@@ -3205,12 +3523,15 @@ function RentalModalInner({
                   <input
                     ref={dpInputRef}
                     type="number"
-                    min={0}
+                    min={
+                      initialRental && !allowDpCorrection ? initialDp : 0
+                    }
                     max={numTotal}
                     required
+                    disabled={isFinancialLocked}
                     value={dp}
                     onChange={(e) => setDp(e.target.value)}
-                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-bold text-[#0071E3] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-bold text-[#0071E3] disabled:opacity-60 border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
                   />
                 </div>
 
@@ -3232,40 +3553,293 @@ function RentalModalInner({
                 </div>
               </div>
 
-              {/* Optional Fine / Denda Input (Available for ALL units/transactions) */}
-              <div className="pt-2 border-t border-[#D2D2D7]/50">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                  <label className="text-[10.5px] font-semibold text-[#6E6E73]">
-                    Denda Keterlambatan / Tambahan (Rp){" "}
-                    <span className="font-normal text-[#86868B]">
-                      (Opsional)
+              {/* Override Harga Negosiasi Eksplisit (Server-Verified Promo) */}
+              {needsPriceOverride && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2.5">
+                  <label className="flex items-start gap-2 text-[11.5px] font-semibold text-amber-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowPriceOverride}
+                      onChange={(e) => setAllowPriceOverride(e.target.checked)}
+                      className="mt-0.5 rounded border-amber-400 text-[#0071E3] focus:ring-[#0071E3]"
+                    />
+                    <span>
+                      Aktifkan Override Harga Negosiasi (Tarif aktif varian:{" "}
+                      {formatRupiah(expectedVariantPrice || 0)})
                     </span>
                   </label>
-                  {numDenda > 0 && (
-                    <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
-                      Total + Denda: {formatRupiah(numTotal + numDenda)}
-                    </span>
+                  {allowPriceOverride && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-amber-900 mb-1">
+                          Alasan Override Harga (min. 5 karakter) *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={alasanOverrideHarga}
+                          onChange={(e) => setAlasanOverrideHarga(e.target.value)}
+                          placeholder="Contoh: Diskon langganan / deal khusus WA"
+                          className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-amber-300 focus:border-[#0071E3] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-amber-900 mb-1">
+                          Tanggal Diskon / Penyesuaian
+                        </label>
+                        <input
+                          type="date"
+                          value={tanggalDiskon}
+                          onChange={(e) => setTanggalDiskon(e.target.value)}
+                          className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-amber-300 focus:border-[#0071E3] focus:outline-none"
+                        />
+                      </div>
+                    </div>
                   )}
                 </div>
-                <input
-                  type="number"
-                  min={0}
-                  step={1000}
-                  value={denda}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === "" || Number(val) >= 0) {
-                      setDenda(val);
-                    }
-                  }}
-                  placeholder="0 (kosongkan jika tidak ada denda)"
-                  className="w-full rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-[#1D1D1F] border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
-                />
+              )}
+
+              {/* Tanggal Pembayaran Aktual (saat DP awal > 0 atau kenaikan DP) */}
+              {!isFinancialLocked && isDpIncreasing && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl bg-white border border-[#0071E3]/25 p-3">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#0071E3] mb-1">
+                      Tanggal Pembayaran Aktual{" "}
+                      {initialRental
+                        ? `(+${formatRupiah(numDp - initialDp)})`
+                        : `(${formatRupiah(numDp)})`}
+                    </label>
+                    <input
+                      type="date"
+                      value={tanggalPembayaran}
+                      onChange={(e) => setTanggalPembayaran(e.target.value)}
+                      className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12px] font-medium text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
+                      Catatan Pembayaran (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={catatanPembayaran}
+                      onChange={(e) => setCatatanPembayaran(e.target.value)}
+                      placeholder="Transfer BCA / Tunai di cabang"
+                      className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Proteksi & Mode Koreksi Penurunan DP Terkontrol */}
+              {!isFinancialLocked && initialRental && initialDp > 0 && (
+                <div className="pt-1">
+                  <label className="inline-flex items-center gap-2 text-[11px] font-semibold text-[#6E6E73] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allowDpCorrection}
+                      onChange={(e) => {
+                        setAllowDpCorrection(e.target.checked);
+                        if (!e.target.checked && numDp < initialDp) {
+                          setDp(String(initialDp));
+                        }
+                      }}
+                      className="rounded border-[#D2D2D7] text-[#0071E3] focus:ring-[#0071E3]"
+                    />
+                    <span>Izinkan koreksi / turunkan nominal pembayaran DP</span>
+                  </label>
+
+                  {allowDpCorrection && isDpDecreasing && (
+                    <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2.5">
+                      <p className="text-[11px] font-bold text-amber-900">
+                        Selisih Penurunan: -{formatRupiah(initialDp - numDp)}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label
+                          className={`flex items-start gap-2 rounded-xl p-2.5 border text-[11px] cursor-pointer ${
+                            jenisKoreksiDp === "koreksi_input"
+                              ? "bg-white border-[#0071E3] text-[#1D1D1F]"
+                              : "bg-white/60 border-amber-200 text-[#6E6E73]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="jenis_koreksi_dp"
+                            checked={jenisKoreksiDp === "koreksi_input"}
+                            onChange={() => setJenisKoreksiDp("koreksi_input")}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <strong className="block">Koreksi Salah Input</strong>
+                            Memperbaiki pemasukan pada tanggal aslinya (bukan kas keluar / refund).
+                          </span>
+                        </label>
+                        <label
+                          className={`flex items-start gap-2 rounded-xl p-2.5 border text-[11px] cursor-pointer ${
+                            jenisKoreksiDp === "refund_kelebihan"
+                              ? "bg-white border-[#0071E3] text-[#1D1D1F]"
+                              : "bg-white/60 border-amber-200 text-[#6E6E73]"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="jenis_koreksi_dp"
+                            checked={jenisKoreksiDp === "refund_kelebihan"}
+                            onChange={() => setJenisKoreksiDp("refund_kelebihan")}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            <strong className="block">Refund Kelebihan Bayar</strong>
+                            Uang benar-benar dikembalikan (arus kas keluar pada tanggal refund).
+                          </span>
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-amber-900 mb-1">
+                            {jenisKoreksiDp === "koreksi_input"
+                              ? "Tanggal Pembayaran Asli yang Dikoreksi"
+                              : "Tanggal Refund Aktual"}
+                          </label>
+                          <input
+                            type="date"
+                            value={
+                              jenisKoreksiDp === "koreksi_input"
+                                ? tanggalKoreksiAsal
+                                : tanggalPembayaran
+                            }
+                            onChange={(e) =>
+                              jenisKoreksiDp === "koreksi_input"
+                                ? setTanggalKoreksiAsal(e.target.value)
+                                : setTanggalPembayaran(e.target.value)
+                            }
+                            className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-amber-300 focus:border-[#0071E3] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-amber-900 mb-1">
+                            Alasan Koreksi (min. 5 karakter) *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={alasanKoreksi}
+                            onChange={(e) => setAlasanKoreksi(e.target.value)}
+                            placeholder="Jelaskan alasan koreksi pembayaran"
+                            className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-amber-300 focus:border-[#0071E3] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Blok Denda Terpisah: Denda Ditetapkan vs Pembayaran Denda */}
+              <div className="pt-2.5 border-t border-[#D2D2D7]/50 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-[#1D1D1F]">
+                    Denda Keterlambatan / Tambahan (Opsional)
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                    {paidFineSoFar > 0 && (
+                      <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-700">
+                        Dibayar: {formatRupiah(paidFineSoFar)}
+                      </span>
+                    )}
+                    {remainingFineDue > 0 && (
+                      <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 font-bold text-amber-800">
+                        Piutang Denda: {formatRupiah(remainingFineDue)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
+                      Denda Ditetapkan (Rp — Non-Kas)
+                    </label>
+                    <input
+                      type="number"
+                      min={paidFineSoFar}
+                      step={1}
+                      disabled={isFinancialLocked}
+                      value={denda}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "" || Number(val) >= 0) {
+                          setDenda(val);
+                        }
+                      }}
+                      placeholder="0 (kosongkan jika tidak ada denda)"
+                      className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] font-semibold text-[#1D1D1F] disabled:opacity-60 border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-[#6E6E73] mb-1">
+                      Tanggal Penetapan Denda
+                    </label>
+                    <input
+                      type="date"
+                      disabled={isFinancialLocked}
+                      value={tanggalDenda}
+                      onChange={(e) => setTanggalDenda(e.target.value)}
+                      className="w-full rounded-xl bg-white px-3 py-2 text-[12.5px] text-[#1D1D1F] disabled:opacity-60 border border-[#D2D2D7]/70 focus:border-[#0071E3] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {!isFinancialLocked && remainingFineDue > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5">
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="text-[10.5px] font-semibold text-emerald-800">
+                          Pembayaran Denda Baru (Kas Masuk)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setBayarDenda(String(remainingFineDue))}
+                          className="rounded-full bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 text-[9.5px] font-bold text-white cursor-pointer"
+                        >
+                          ✓ Lunasi ({formatRupiah(remainingFineDue)})
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={remainingFineDue}
+                        step={1}
+                        value={bayarDenda}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "" || Number(val) >= 0) {
+                            setBayarDenda(val);
+                          }
+                        }}
+                        placeholder="0 (isi jika denda dibayar sekarang)"
+                        className="w-full rounded-xl bg-white px-3 py-1.5 text-[12.5px] font-bold text-emerald-700 border border-emerald-300 focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-emerald-800 mb-1">
+                        Tanggal Pembayaran Denda
+                      </label>
+                      <input
+                        type="date"
+                        value={tanggalPembayaranDenda}
+                        onChange={(e) => setTanggalPembayaranDenda(e.target.value)}
+                        className="w-full rounded-xl bg-white px-3 py-1.5 text-[12.5px] text-[#1D1D1F] border border-emerald-300 focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* 4. STATUS SEWA & CATATAN */}
+          {/* 4. STATUS SEWA & PEMBATALAN / REFUND */}
           <div className="space-y-3">
             <div>
               <label className="block text-[10.5px] font-bold uppercase tracking-widest text-[#86868B] mb-1.5">
@@ -3323,8 +3897,9 @@ function RentalModalInner({
                 </div>
               )}
 
-              {initialRental && statusSewa === "dibatalkan" && (
-                <div className="mt-2.5 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-2.5">
+              {/* Panel Pembatalan Baru (terjadwal -> dibatalkan) */}
+              {isTransitioningToCancel && (
+                <div className="mt-2.5 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-red-700">
                       Aturan Pembatalan (Potongan 25% dari Total Harga)
@@ -3337,7 +3912,7 @@ function RentalModalInner({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
                     <div className="rounded-xl bg-white border border-red-200 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase text-[#86868B]">
-                        Uang Masuk
+                        Uang Sewa Diterima (DP)
                       </p>
                       <p className="font-bold text-[#1D1D1F]">
                         {formatRupiah(cancelBreakdown.paidAmount)}
@@ -3345,15 +3920,15 @@ function RentalModalInner({
                     </div>
                     <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase text-emerald-700">
-                        Masuk Pemasukan (25%)
+                        Potongan 25% (Non-Kas)
                       </p>
                       <p className="font-bold text-emerald-700">
-                        +{formatRupiah(cancelBreakdown.retainedFee)}
+                        {formatRupiah(cancelBreakdown.retainedFee)}
                       </p>
                     </div>
                     <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
                       <p className="text-[10px] font-semibold uppercase text-amber-800">
-                        Dikembalikan (Refund)
+                        Hak Refund Penyewa
                       </p>
                       <p className="font-bold text-amber-800">
                         {formatRupiah(cancelBreakdown.refundAmount)}
@@ -3361,9 +3936,163 @@ function RentalModalInner({
                     </div>
                   </div>
 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-red-800 mb-1">
+                        Tanggal Pembatalan
+                      </label>
+                      <input
+                        type="date"
+                        value={tanggalBatal}
+                        onChange={(e) => {
+                          setTanggalBatal(e.target.value);
+                          if (!refundSudahDibayar) {
+                            setTanggalRefund(e.target.value);
+                          }
+                        }}
+                        className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-red-200 focus:border-red-500 focus:outline-none"
+                      />
+                    </div>
+
+                    {cancelBreakdown.refundAmount > 0 && (
+                      <div className="space-y-2">
+                        <label className="flex items-start gap-2 text-[11.5px] font-semibold text-red-900 cursor-pointer pt-1">
+                          <input
+                            type="checkbox"
+                            checked={refundSudahDibayar}
+                            onChange={(e) => setRefundSudahDibayar(e.target.checked)}
+                            className="mt-0.5 rounded border-red-300 text-red-600 focus:ring-red-500"
+                          />
+                          <span>
+                            Refund ({formatRupiah(cancelBreakdown.refundAmount)}) sudah
+                            ditransfer ke penyewa
+                          </span>
+                        </label>
+                        {refundSudahDibayar && (
+                          <div>
+                            <label className="block text-[10px] font-semibold text-red-800 mb-1">
+                              Tanggal Refund Aktual
+                            </label>
+                            <input
+                              type="date"
+                              value={tanggalRefund}
+                              onChange={(e) => setTanggalRefund(e.target.value)}
+                              className="w-full rounded-xl bg-white px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-red-200 focus:border-red-500 focus:outline-none"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   <p className="text-[10.5px] leading-relaxed text-red-700">
-                    Potongan selalu 25% dari total harga sewa. Sisanya dikembalikan ke penyewa dan riwayat transaksi tetap tersimpan.
+                    Jika refund belum ditransfer sekarang, biarkan tidak dicentang-sistem
+                    akan mencatatnya sebagai kewajiban refund yang bisa Anda catat kapan
+                    saja setelah transfer dilakukan.
                   </p>
+                </div>
+              )}
+
+              {/* Panel Pencatatan Refund Pasca-Pembatalan (Sudah Dibatalkan) */}
+              {isAlreadyCancelled && statusSewa === "dibatalkan" && (
+                <div className="mt-2.5 rounded-2xl bg-red-50 border border-red-200 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-red-700">
+                      Status Pembatalan &amp; Pengembalian Dana (Refund)
+                    </span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
+                        cancelRefundStatus.sisaRefund === 0
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {cancelRefundStatus.sisaRefund === 0
+                        ? "✓ Refund Selesai"
+                        : `Sisa Refund: ${formatRupiah(cancelRefundStatus.sisaRefund)}`}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
+                    <div className="rounded-xl bg-white border border-red-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-[#86868B]">
+                        Hak Refund Total
+                      </p>
+                      <p className="font-bold text-[#1D1D1F]">
+                        {formatRupiah(cancelRefundStatus.hakRefund)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-emerald-700">
+                        Sudah Direfund
+                      </p>
+                      <p className="font-bold text-emerald-700">
+                        {formatRupiah(cancelRefundStatus.sudahDirefund)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2">
+                      <p className="text-[10px] font-semibold uppercase text-amber-800">
+                        Belum Ditransfer
+                      </p>
+                      <p className="font-bold text-amber-800">
+                        {formatRupiah(cancelRefundStatus.sisaRefund)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {cancelRefundStatus.sisaRefund > 0 && (
+                    <div className="rounded-xl bg-white border border-amber-200 p-3 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#1D1D1F]">
+                          Catat Transfer Refund Aktual
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNominalRefund(String(cancelRefundStatus.sisaRefund))
+                          }
+                          className="rounded-full bg-[#0071E3] hover:bg-[#0077ED] px-3 py-0.5 text-[10px] font-bold text-white cursor-pointer"
+                        >
+                          Isi Penuh ({formatRupiah(cancelRefundStatus.sisaRefund)})
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-[#6E6E73] mb-1">
+                            Nominal Refund Ditransfer (Rp)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={cancelRefundStatus.sisaRefund}
+                            step={1}
+                            value={nominalRefund}
+                            onChange={(e) => setNominalRefund(e.target.value)}
+                            placeholder="0 (kosongkan jika hanya ubah catatan/bukti)"
+                            className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12.5px] font-bold text-red-700 border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-[#6E6E73] mb-1">
+                            Tanggal Refund Aktual
+                          </label>
+                          <input
+                            type="date"
+                            value={tanggalRefund}
+                            onChange={(e) => setTanggalRefund(e.target.value)}
+                            className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12.5px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={catatanPembayaran}
+                        onChange={(e) => setCatatanPembayaran(e.target.value)}
+                        placeholder="Catatan transfer refund (mis. Transfer BCA ke penyewa)"
+                        className="w-full rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-[12px] text-[#1D1D1F] border border-transparent focus:border-[#0071E3] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -3383,8 +4112,8 @@ function RentalModalInner({
 
             <ProofUploadField
               bucket="rental-proofs"
-              label="6. BUKTI PEMBAYARAN (TRANSFER / DP / PELUNASAN)"
-              helperText="Unggah bukti transfer DP, pelunasan, atau bukti bayar lainnya"
+              label="6. BUKTI PEMBAYARAN / REFUND (TRANSFER / DP / PELUNASAN)"
+              helperText="Unggah bukti transfer DP, pelunasan, denda, atau bukti refund"
               existingProofs={existingProofs}
               onRemoveExisting={(path) =>
                 setExistingProofs((prev) => prev.filter((p) => p.path !== path))
@@ -3402,6 +4131,79 @@ function RentalModalInner({
               }}
               disabled={saving}
             />
+
+            {/* 7. RIWAYAT PEMBAYARAN (READ-ONLY TIMELINE) */}
+            {initialRental && (
+              <div className="rounded-2xl bg-[#F5F5F7] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10.5px] font-bold uppercase tracking-widest text-[#86868B]">
+                    7. RIWAYAT PEMBAYARAN &amp; PERUBAHAN FINANSIAL
+                  </p>
+                  <span className="text-[10.5px] font-semibold text-[#6E6E73]">
+                    {paymentHistory.length} event
+                  </span>
+                </div>
+
+                {paymentHistory.length === 0 ? (
+                  <p className="text-[11.5px] text-[#86868B]">
+                    Belum ada event riwayat pembayaran tercatat pada transaksi ini.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto custom-scrollbar pr-1">
+                    {[...paymentHistory].reverse().map((ev) => {
+                      const badgeCls =
+                        ev.tipe === "koreksi_dp"
+                          ? "bg-amber-100 text-amber-800"
+                          : ev.arah === "masuk"
+                          ? "bg-emerald-100 text-emerald-700"
+                          : ev.arah === "keluar"
+                          ? "bg-red-100 text-red-700"
+                          : "bg-slate-200 text-slate-700";
+                      const amountStr =
+                        ev.tipe === "koreksi_dp"
+                          ? `-${formatRupiah(Math.abs(ev.nominal))}`
+                          : ev.arah === "masuk"
+                          ? `+${formatRupiah(ev.nominal)}`
+                          : ev.arah === "keluar"
+                          ? `-${formatRupiah(ev.nominal)}`
+                          : ev.selisih !== undefined
+                          ? `${ev.selisih >= 0 ? "+" : "-"}${formatRupiah(
+                              Math.abs(ev.selisih)
+                            )} (Total ${formatRupiah(ev.nominal)})`
+                          : formatRupiah(ev.nominal);
+
+                      return (
+                        <div
+                          key={ev.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-[#D2D2D7]/50 px-3 py-2 text-[11.5px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold uppercase ${badgeCls}`}
+                              >
+                                {ev.tipe.replace(/_/g, " ")}
+                              </span>
+                              <span className="text-[11px] font-semibold text-[#6E6E73]">
+                                {formatShortDateId(ev.tanggal)}
+                              </span>
+                            </div>
+                            {ev.catatan && (
+                              <p className="text-[11px] text-[#6E6E73] mt-0.5 truncate">
+                                {ev.catatan}
+                              </p>
+                            )}
+                          </div>
+                          <span className="font-bold text-[#1D1D1F] shrink-0">
+                            {amountStr}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

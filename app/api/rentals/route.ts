@@ -302,6 +302,14 @@ export async function POST(request: NextRequest) {
       "chat_conversation_id",
       "status_sewa",
       "bukti_pembayaran",
+      "tanggal_pembayaran",
+      "tanggal_diskon",
+      "denda",
+      "bayar_denda",
+      "tanggal_denda",
+      "tanggal_pembayaran_denda",
+      "allow_price_override",
+      "alasan_override_harga",
     ];
 
     const unknownFields = Object.keys(body).filter(
@@ -593,9 +601,92 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 10. Membuat transaksi melalui PostgreSQL RPC
+    // 9e. Validasi field keuangan baru (tanggal aktual, denda, bayar_denda, override harga)
+    for (const dateField of [
+      "tanggal_pembayaran",
+      "tanggal_diskon",
+      "tanggal_denda",
+      "tanggal_pembayaran_denda",
+    ]) {
+      if (
+        body[dateField] !== undefined &&
+        body[dateField] !== null &&
+        body[dateField] !== "" &&
+        !isValidDate(body[dateField])
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `${dateField} harus menggunakan format YYYY-MM-DD.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const denda = body.denda ?? 0;
+    if (typeof denda !== "number" || !Number.isFinite(denda) || denda < 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Nominal denda harus berupa angka minimal 0.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const bayarDenda = body.bayar_denda ?? 0;
+    if (
+      typeof bayarDenda !== "number" ||
+      !Number.isFinite(bayarDenda) ||
+      bayarDenda < 0 ||
+      bayarDenda > denda
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Pembayaran denda harus berupa angka antara 0 dan nominal denda ditetapkan.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const allowPriceOverride = Boolean(body.allow_price_override);
+    if (
+      body.allow_price_override !== undefined &&
+      typeof body.allow_price_override !== "boolean"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "allow_price_override harus berupa boolean.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const alasanOverrideHarga =
+      typeof body.alasan_override_harga === "string"
+        ? body.alasan_override_harga.trim()
+        : null;
+
+    if (
+      allowPriceOverride &&
+      (!alasanOverrideHarga || alasanOverrideHarga.length < 5)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            "Alasan override harga (minimal 5 karakter) wajib diisi jika mengubah harga dari tarif varian.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // 10. Membuat transaksi secara ATOMIK melalui PostgreSQL RPC v2
     const { data, error } = await supabase.rpc(
-      "create_rental_transaction",
+      "create_rental_transaction_v2",
       {
         p_nama_pelanggan: body.nama_pelanggan.trim(),
         p_no_whatsapp: resolvedNoWhatsapp,
@@ -608,12 +699,20 @@ export async function POST(request: NextRequest) {
         p_jam_pengembalian: body.jam_pengembalian,
         p_total_bayar: body.total_bayar,
         p_dp: dp,
-        p_lokasi_penggunaan:
-          body.lokasi_penggunaan?.trim() || null,
+        p_lokasi_penggunaan: body.lokasi_penggunaan?.trim() || null,
         p_jaminan: body.jaminan?.trim() || null,
         p_catatan: body.catatan?.trim() || null,
-        p_chat_conversation_id:
-          body.chat_conversation_id ?? null,
+        p_chat_conversation_id: body.chat_conversation_id ?? null,
+        p_status_sewa: requestedStatusSewa || "terjadwal",
+        p_tanggal_pembayaran: body.tanggal_pembayaran || null,
+        p_tanggal_diskon: body.tanggal_diskon || null,
+        p_denda: denda,
+        p_bayar_denda: bayarDenda,
+        p_tanggal_denda: body.tanggal_denda || null,
+        p_tanggal_pembayaran_denda: body.tanggal_pembayaran_denda || null,
+        p_bukti_pembayaran: proofCheck.data,
+        p_allow_price_override: allowPriceOverride,
+        p_alasan_override_harga: alasanOverrideHarga,
       }
     );
 
@@ -622,26 +721,84 @@ export async function POST(request: NextRequest) {
 
       const errorMessage = error.message || "";
 
-      // Bentrok jadwal
+      if (
+        error.code === "PGRST202" ||
+        errorMessage.includes("create_rental_transaction_v2")
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "RPC database terbaru (create_rental_transaction_v2) belum terpasang. Jalankan file migration SQL Tahap 1 di Supabase SQL Editor terlebih dahulu.",
+          },
+          { status: 503 }
+        );
+      }
+
       if (errorMessage.includes("RENTAL_SCHEDULE_CONFLICT")) {
         return NextResponse.json(
           {
             success: false,
-            message: "Unit iPhone sudah memiliki jadwal penyewaan pada periode tersebut.",
+            message:
+              "Unit iPhone sudah memiliki jadwal penyewaan pada periode tersebut.",
           },
           { status: 409 }
         );
       }
 
-      // Data tidak ditemukan
+      if (errorMessage.includes("BRANCH_ARCHIVED")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Cabang ini sedang diarsipkan sehingga tidak dapat menerima transaksi sewa baru.",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (errorMessage.includes("IPHONE_NOT_AVAILABLE")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Unit iPhone berstatus perawatan atau nonaktif sehingga tidak dapat disewa.",
+          },
+          { status: 409 }
+        );
+      }
+
+      if (errorMessage.includes("PRICE_MISMATCH_OR_PROMO_EXPIRED")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Total pembayaran tidak sesuai tarif aktif varian (promo mungkin sudah berakhir). Aktifkan opsi override harga negosiasi dengan alasan jika memang disepakati khusus.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (errorMessage.includes("PRICE_OVERRIDE_REASON_REQUIRED")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Alasan override harga minimal 5 karakter wajib diisi untuk harga negosiasi.",
+          },
+          { status: 400 }
+        );
+      }
+
       if (
         errorMessage.includes("IPHONE_NOT_FOUND") ||
-        errorMessage.includes("PRICE_VARIANT_NOT_FOUND")
+        errorMessage.includes("PRICE_VARIANT_NOT_FOUND") ||
+        errorMessage.includes("BRANCH_NOT_FOUND")
       ) {
         return NextResponse.json(
           {
             success: false,
-            message: "Unit iPhone atau varian harga tidak ditemukan.",
+            message: "Cabang, unit iPhone, atau varian harga tidak ditemukan.",
           },
           { status: 404 }
         );
@@ -670,10 +827,45 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (errorMessage.includes("INVALID_WHATSAPP_NUMBER")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Format nomor WhatsApp pelanggan tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (
+        errorMessage.includes("INVALID_FINE_AMOUNT") ||
+        errorMessage.includes("FINE_PAYMENT_EXCEEDS_DUE")
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              "Nominal denda atau pembayaran denda tidak valid (pembayaran tidak boleh melebihi denda ditetapkan).",
+          },
+          { status: 400 }
+        );
+      }
+
+      if (errorMessage.includes("INVALID_PROOF_PAYLOAD")) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: "Metadata bukti pembayaran tidak valid.",
+          },
+          { status: 400 }
+        );
+      }
+
       if (
         errorMessage.includes("INVALID_RENTAL_PERIOD") ||
         errorMessage.includes("INVALID_TOTAL_PAYMENT") ||
         errorMessage.includes("INVALID_DP") ||
+        errorMessage.includes("INVALID_RENTAL_STATUS") ||
         errorMessage.includes("CUSTOMER_DATA_REQUIRED")
       ) {
         return NextResponse.json(
@@ -704,47 +896,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 10b. Jika admin memilih status awal "sedang_disewa" atau melampirkan bukti pembayaran, perbarui langsung setelah dibuat
-    let finalRental = data.rental;
-    const postCreateUpdates: Record<string, unknown> = {};
-    if (
-      requestedStatusSewa === "sedang_disewa" &&
-      data?.rental?.id &&
-      data.rental.status_sewa !== "sedang_disewa"
-    ) {
-      postCreateUpdates.status_sewa = "sedang_disewa";
-    }
-    if (
-      Object.hasOwn(body, "bukti_pembayaran") &&
-      data?.rental?.id &&
-      proofCheck.data.length > 0
-    ) {
-      postCreateUpdates.bukti_pembayaran = proofCheck.data;
-    }
-
-    if (data?.rental?.id && Object.keys(postCreateUpdates).length > 0) {
-      const { data: updatedRental, error: postUpdateError } = await supabase
-        .from("rentals")
-        .update(postCreateUpdates)
-        .eq("id", data.rental.id)
-        .select("*")
-        .single();
-
-      if (!postUpdateError && updatedRental) {
-        finalRental = updatedRental;
-      } else if (postUpdateError) {
-        console.error("POST-CREATE RENTAL UPDATE ERROR:", postUpdateError);
-      }
-    }
-
-    // 11. Respons berhasil
+    // 11. Respons berhasil (seluruh kolom & bukti sudah tersimpan atomik di RPC)
     return NextResponse.json(
       {
         success: true,
         message: "Transaksi penyewaan berhasil dibuat.",
         is_existing_customer: data.is_existing_customer,
         customer: data.customer,
-        rental: finalRental,
+        rental: data.rental,
       },
       { status: 201 }
     );

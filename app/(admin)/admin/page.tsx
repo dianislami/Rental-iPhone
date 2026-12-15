@@ -64,6 +64,8 @@ import {
   formatShortDateId,
   formatTimeShort,
   getInitials,
+  getPaidFineAmount,
+  getRemainingCancelRefund,
   getRentalCancellationBreakdown,
   getRentalRecognizedIncome,
   getRentalRemainingInfo,
@@ -782,10 +784,10 @@ function AdminConsoleContent() {
       cancelInfo.paidAmount > 0
         ? ` Potongan pembatalan 25% (${formatRupiah(
             cancelInfo.retainedFee
-          )}) masuk sebagai pemasukan sistem dan sisa dana ${formatRupiah(
+          )}) akan dicatat sebagai pendapatan potongan (non-kas), dan hak refund ${formatRupiah(
             cancelInfo.refundAmount
-          )} dikembalikan ke penyewa.`
-        : " Belum ada dana masuk (Rp 0), sehingga potongan dan refund Rp 0.";
+          )} akan masuk ke Kewajiban Refund Belum Bayar sampai Anda mencatat transfer refund aktualnya di detail transaksi.`
+        : " Belum ada dana masuk (Rp 0), sehingga potongan dan hak refund Rp 0.";
 
     setConfirmDialog({
       title: "Konfirmasi Batalkan Reservasi Sewa",
@@ -805,12 +807,16 @@ function AdminConsoleContent() {
             return;
           }
           showToast(
-            cancelInfo.retainedFee > 0
+            cancelInfo.refundAmount > 0
+              ? `✓ Dibatalkan • Potongan 25%: ${formatRupiah(
+                  cancelInfo.retainedFee
+                )}. Catat refund ${formatRupiah(
+                  cancelInfo.refundAmount
+                )} saat dana sudah ditransfer.`
+              : cancelInfo.retainedFee > 0
               ? `✓ Dibatalkan • Potongan 25% (${formatRupiah(
                   cancelInfo.retainedFee
-                )}) masuk pemasukan, refund ${formatRupiah(
-                  cancelInfo.refundAmount
-                )}.`
+                )}) tercatat (tanpa refund).`
               : "✓ Transaksi penyewaan berhasil dibatalkan."
           );
           broadcastCatalogUpdate("rental-cancelled");
@@ -2872,10 +2878,24 @@ function AdminConsoleContent() {
                               <td className="py-4 px-4">
                                 {(() => {
                                   const { fineAmount } = extractRentalFine(r);
+                                  const paidFine = getPaidFineAmount(r);
+                                  const remainingFine = Math.max(
+                                    0,
+                                    fineAmount - paidFine
+                                  );
                                   const cancelInfo =
                                     r.status_sewa === "dibatalkan"
                                       ? getRentalCancellationBreakdown(r)
                                       : null;
+                                  const refundStatus =
+                                    r.status_sewa === "dibatalkan"
+                                      ? getRemainingCancelRefund(r)
+                                      : null;
+                                  const nominalDiskon =
+                                    r.nominal_diskon !== null &&
+                                    r.nominal_diskon !== undefined
+                                      ? Number(r.nominal_diskon) || 0
+                                      : 0;
                                   const rentalProofs = normalizeProofAttachments(
                                     r.bukti_pembayaran,
                                     "rental-proofs"
@@ -2897,21 +2917,54 @@ function AdminConsoleContent() {
                                       </p>
                                       {cancelInfo && cancelInfo.paidAmount > 0 && (
                                         <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-700">
-                                          Masuk 25%:{" "}
+                                          Potongan 25%:{" "}
                                           {formatRupiah(cancelInfo.retainedFee)}
                                           {" • "}
-                                          <span className="text-amber-700">
-                                            Refund{" "}
-                                            {formatRupiah(
-                                              cancelInfo.refundAmount
-                                            )}
-                                          </span>
+                                          {refundStatus &&
+                                          refundStatus.hakRefund > 0 ? (
+                                            refundStatus.sisaRefund > 0 ? (
+                                              <span className="text-red-600">
+                                                Menunggu Refund{" "}
+                                                {formatRupiah(
+                                                  refundStatus.sisaRefund
+                                                )}
+                                              </span>
+                                            ) : (
+                                              <span className="text-teal-700">
+                                                Refund Selesai (
+                                                {formatRupiah(
+                                                  refundStatus.sudahDirefund
+                                                )}
+                                                )
+                                              </span>
+                                            )
+                                          ) : (
+                                            <span className="text-[#86868B]">
+                                              Tanpa Refund
+                                            </span>
+                                          )}
                                         </p>
                                       )}
                                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                        {nominalDiskon > 0 && !cancelInfo && (
+                                          <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                                            Diskon {formatRupiah(nominalDiskon)}
+                                          </span>
+                                        )}
                                         {fineAmount > 0 && (
-                                          <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                          <span
+                                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                              remainingFine === 0
+                                                ? "bg-teal-50 border-emerald-200 text-teal-700"
+                                                : "bg-amber-50 border-amber-200 text-amber-800"
+                                            }`}
+                                          >
                                             + Denda {formatRupiah(fineAmount)}
+                                            {remainingFine === 0
+                                              ? " (Lunas)"
+                                              : paidFine > 0
+                                              ? ` (Sisa ${formatRupiah(remainingFine)})`
+                                              : " (Belum Bayar)"}
                                           </span>
                                         )}
                                         {rentalProofs.length > 0 && (
@@ -3492,6 +3545,11 @@ function AdminConsoleContent() {
                 setExpenseModalOpen(true);
               }}
               onDeleteExpense={handleDeleteExpense}
+              onEditRental={(rental) => {
+                setEditingRental(rental);
+                setRentalChatConvId(null);
+                setRentalModalOpen(true);
+              }}
             />
           )}
 

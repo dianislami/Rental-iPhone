@@ -19,7 +19,12 @@ import {
   getRentalRecognizedIncome,
   RentalTransaction,
 } from "@/lib/admin-types";
-import { formatRupiah } from "@/lib/public-data";
+import {
+  buildMonthlyFinanceSeries,
+  computeFinanceAnalytics,
+  MonthlyFinancePoint,
+} from "@/lib/finance-analytics";
+import { formatRupiah, getBranchDisplayName } from "@/lib/public-data";
 
 interface AdminMonthlyStatsSectionProps {
   branches: Branch[];
@@ -126,20 +131,45 @@ export function AdminMonthlyStatsSection({
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const effectiveBranchId = externalBranchId ?? selectedBranchId;
 
-  // Build available month options (12 recent months + all months appearing in DB)
+  // Build monthly finance series strictly from actual event dates (riwayat_pembayaran + expenses.tanggal)
+  const monthlySeries = useMemo(
+    () =>
+      buildMonthlyFinanceSeries({
+        rentals,
+        expenses,
+        branches,
+        branchId: effectiveBranchId,
+      }),
+    [rentals, expenses, branches, effectiveBranchId]
+  );
+
+  const seriesByMonth = useMemo(() => {
+    const map = new Map<string, MonthlyFinancePoint>();
+    monthlySeries.forEach((pt) => map.set(pt.monthKey, pt));
+    return map;
+  }, [monthlySeries]);
+
+  // Cross-period active receivables snapshot (never cut off by selected month)
+  const activeSnapshot = useMemo(
+    () =>
+      computeFinanceAnalytics({
+        rentals,
+        expenses,
+        branches,
+        branchId: effectiveBranchId,
+      }),
+    [rentals, expenses, branches, effectiveBranchId]
+  );
+
+  // Build available month options (12 recent months + all event months from series)
   const monthOptions = useMemo(() => {
     const base = currentMonthKey || "2026-12";
     const set = new Set<string>();
     for (let i = 0; i < 12; i++) {
       set.add(shiftMonthKey(base, -i));
     }
-    rentals.forEach((r) => {
-      const k = getRentalMonthKey(r);
-      if (k) set.add(k);
-    });
-    expenses.forEach((e) => {
-      const k = getExpenseMonthKey(e);
-      if (k) set.add(k);
+    monthlySeries.forEach((pt) => {
+      if (pt.monthKey) set.add(pt.monthKey);
     });
     if (selectedMonth) set.add(selectedMonth);
 
@@ -150,12 +180,12 @@ export function AdminMonthlyStatsSection({
         label: formatMonthLabel(k),
         sublabel: k === currentMonthKey ? "Bulan Ini" : undefined,
       }));
-  }, [currentMonthKey, rentals, expenses, selectedMonth]);
+  }, [currentMonthKey, monthlySeries, selectedMonth]);
 
   const activeMonth = selectedMonth || currentMonthKey || "2026-12";
   const prevMonth = shiftMonthKey(activeMonth, -1);
 
-  // Filter by branch
+  // Filter by branch for operational rental volume insights
   const scopedRentals = useMemo(
     () =>
       effectiveBranchId === "all"
@@ -172,9 +202,24 @@ export function AdminMonthlyStatsSection({
     [expenses, effectiveBranchId]
   );
 
-  // Helper to compute monthly summary
+  // Helper to compute monthly summary (cashflow from actual payment/expense event dates!)
   const computeMonthStats = useMemo(() => {
     return (monthKey: string) => {
+      const pt = seriesByMonth.get(monthKey);
+      const income = pt?.income ?? 0;
+      const uangMasukSewa = pt?.uangMasukSewa ?? 0;
+      const dendaDibayar = pt?.dendaDibayar ?? 0;
+      const pengeluaran = pt?.pengeluaran ?? 0;
+      const refund = pt?.refund ?? 0;
+      const expense = pt?.expense ?? 0;
+      const netProfit = income - expense;
+      const marginPct =
+        income > 0 ? Math.round((netProfit / income) * 100) : 0;
+      const diskon = pt?.diskon ?? 0;
+      const dendaDitetapkan = pt?.dendaDitetapkan ?? 0;
+      const potonganPembatalan = pt?.potonganPembatalan ?? 0;
+
+      // Operational volume (unit & customer activity in month)
       const monthRentals = scopedRentals.filter(
         (r) => getRentalMonthKey(r) === monthKey
       );
@@ -183,30 +228,10 @@ export function AdminMonthlyStatsSection({
       );
       const cancelledCount = monthRentals.length - validRentals.length;
 
-      const income = monthRentals.reduce(
-        (sum, r) => sum + getRentalIncomeAmount(r),
-        0
-      );
-      const pendingReceivable = validRentals.reduce((sum, r) => {
-        if (r.status_pembayaran === "lunas") return sum;
-        const sisa = Math.max(
-          0,
-          (Number(r.total_bayar) || 0) - (Number(r.dp) || 0)
-        );
-        return sum + sisa;
-      }, 0);
-
       const monthExpenses = scopedExpenses.filter(
         (e) => getExpenseMonthKey(e) === monthKey
       );
-      const expense = monthExpenses.reduce(
-        (sum, e) => sum + (Number(e.nominal) || 0),
-        0
-      );
 
-      const netProfit = income - expense;
-      const marginPct =
-        income > 0 ? Math.round((netProfit / income) * 100) : 0;
       const avgRental =
         validRentals.length > 0
           ? Math.round(income / validRentals.length)
@@ -227,22 +252,31 @@ export function AdminMonthlyStatsSection({
       return {
         monthKey,
         income,
+        uangMasukSewa,
+        dendaDibayar,
+        pengeluaran,
+        refund,
         expense,
         netProfit,
         marginPct,
+        diskon,
+        dendaDitetapkan,
+        potonganPembatalan,
+        eventCount: pt?.eventCount ?? 0,
         txCount: validRentals.length,
         cancelledCount,
         expenseCount: monthExpenses.length,
         avgRental,
         uniqueCustomers,
-        pendingReceivable,
+        pendingReceivable: activeSnapshot.totalPiutangSaatIni,
         completedCount,
         ongoingCount,
         validRentals,
         monthExpenses,
+        branchBreakdownRaw: pt?.branchBreakdown ?? [],
       };
     };
-  }, [scopedRentals, scopedExpenses]);
+  }, [seriesByMonth, scopedRentals, scopedExpenses, activeSnapshot.totalPiutangSaatIni]);
 
   const currentStats = useMemo(
     () => computeMonthStats(activeMonth),
@@ -279,36 +313,33 @@ export function AdminMonthlyStatsSection({
     return maxVal > 0 ? maxVal : 1;
   }, [trendMonths]);
 
-  // Branch breakdown for selected month (always across all branches if all, or scoped branch)
+  // Branch breakdown for selected month — 100% consistent with event-based cashflow engine
   const branchBreakdown = useMemo(() => {
     const targetBranches =
       effectiveBranchId === "all"
         ? branches
         : branches.filter((b) => b.id === effectiveBranchId);
 
+    const byBranchMap = new Map(
+      currentStats.branchBreakdownRaw.map((b) => [b.branchId, b])
+    );
+
     const rows = targetBranches.map((b) => {
-      const bRentals = rentals.filter(
+      const stats = byBranchMap.get(b.id);
+      const bIncome = stats?.income ?? 0;
+      const bExpense = stats?.expense ?? 0;
+      const bTxCount = rentals.filter(
         (r) =>
           r.branch_id === b.id &&
           r.status_sewa !== "dibatalkan" &&
           getRentalMonthKey(r) === activeMonth
-      );
-      const bExpenses = expenses.filter(
-        (e) => e.branch_id === b.id && getExpenseMonthKey(e) === activeMonth
-      );
-      const bIncome = bRentals.reduce(
-        (sum, r) => sum + getRentalIncomeAmount(r),
-        0
-      );
-      const bExpense = bExpenses.reduce(
-        (sum, e) => sum + (Number(e.nominal) || 0),
-        0
-      );
+      ).length;
+
       return {
         id: b.id,
         kota: b.kota,
-        namaCabang: b.nama_cabang,
-        txCount: bRentals.length,
+        namaCabang: getBranchDisplayName(b),
+        txCount: bTxCount,
         income: bIncome,
         expense: bExpense,
         net: bIncome - bExpense,
@@ -317,7 +348,7 @@ export function AdminMonthlyStatsSection({
 
     rows.sort((a, b) => b.income - a.income);
     return rows;
-  }, [branches, rentals, expenses, activeMonth, effectiveBranchId]);
+  }, [branches, rentals, currentStats.branchBreakdownRaw, activeMonth, effectiveBranchId]);
 
   // Top rented iPhone units & popular duration variants in selected month
   const { topUnits, topVariants } = useMemo(() => {
@@ -724,13 +755,32 @@ export function AdminMonthlyStatsSection({
             </div>
             <div className="rounded-2xl bg-white/10 p-3">
               <p className="text-white/65 uppercase font-bold text-[12px]">
-                Sisa Tagihan (DP)
+                Piutang Aktif
               </p>
               <p className="mt-1 text-[18px] font-bold text-sky-300">
                 {formatCompactRupiah(currentStats.pendingReceivable)}
               </p>
             </div>
           </div>
+          {(currentStats.diskon !== 0 ||
+            currentStats.dendaDitetapkan !== 0 ||
+            currentStats.potonganPembatalan > 0) && (
+            <div className="pt-2 border-t border-white/15 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-white/80">
+              {currentStats.diskon !== 0 && (
+                <span>Diskon: {formatRupiah(currentStats.diskon)}</span>
+              )}
+              {currentStats.dendaDitetapkan !== 0 && (
+                <span>
+                  Denda Ditetapkan: {formatRupiah(currentStats.dendaDitetapkan)}
+                </span>
+              )}
+              {currentStats.potonganPembatalan > 0 && (
+                <span>
+                  Potongan Batal: {formatRupiah(currentStats.potonganPembatalan)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

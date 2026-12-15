@@ -1,14 +1,28 @@
 import {
   Branch,
   CustomerSurveyRecord,
+  ExpenseRecord,
   extractRentalFine,
+  getPaidFineAmount,
+  getRecordedCancelRefundAmount,
+  getRemainingCancelRefund,
+  getRemainingFineReceivable,
   getRentalCancellationBreakdown,
-  getRentalRecognizedIncome,
+  getRentalRemainingReceivable,
+  getUntrackedLegacyDp,
+  normalizePaymentHistory,
   normalizeProofAttachments,
   ProofAttachment,
   ProofBucket,
   RentalTransaction,
 } from "@/lib/admin-types";
+import { getBranchDisplayName } from "@/lib/public-data";
+import {
+  buildMonthlyFinanceSeries,
+  computeFinanceAnalytics,
+  extractExpenseCategory,
+  FinanceAnalyticsResult,
+} from "@/lib/finance-analytics";
 
 const EXCEL_PROOF_URL_EXPIRES_SECONDS = 7 * 24 * 60 * 60; // 7 hari
 
@@ -568,6 +582,88 @@ function getTodayFilenameStamp(): string {
   return `${y}-${m}-${d}`;
 }
 
+function computeRentalExcelFinancials(r: RentalTransaction) {
+  const totalVal = Math.max(0, Number(r.total_bayar) || 0);
+  const dpVal = Math.max(0, Number(r.dp) || 0);
+  const hasSnapshotNormal =
+    r.harga_normal !== null &&
+    r.harga_normal !== undefined &&
+    Number.isFinite(Number(r.harga_normal));
+  const hargaNormalVal = hasSnapshotNormal
+    ? Math.max(0, Number(r.harga_normal))
+    : totalVal;
+  const diskonVal =
+    r.nominal_diskon !== null &&
+    r.nominal_diskon !== undefined &&
+    Number.isFinite(Number(r.nominal_diskon))
+      ? Math.max(0, Number(r.nominal_diskon))
+      : Math.max(0, hargaNormalVal - totalVal);
+  const promoStatusLabel = !hasSnapshotNormal
+    ? "Data Lama"
+    : diskonVal > 0
+    ? "Ada Diskon"
+    : "Harga Normal";
+
+  const { fineAmount, cleanCatatan } = extractRentalFine(r);
+  const history = normalizePaymentHistory(r.riwayat_pembayaran);
+  const paidFineRecorded = getPaidFineAmount(r);
+  const hasPenetapanDendaEvent = history.some(
+    (ev) => ev.tipe === "penetapan_denda"
+  );
+  const isLegacyFinishedFine =
+    fineAmount > 0 &&
+    !(Number(r.denda) > 0) &&
+    !hasPenetapanDendaEvent &&
+    r.status_sewa === "selesai";
+  const paidFineVal = isLegacyFinishedFine
+    ? Math.max(paidFineRecorded, fineAmount)
+    : paidFineRecorded;
+
+  const isCancelled = r.status_sewa === "dibatalkan";
+  const cancelInfo = isCancelled ? getRentalCancellationBreakdown(r) : null;
+  const hasCancelPotonganEvent = history.some(
+    (ev) => ev.tipe === "potongan_pembatalan"
+  );
+  const legacyCancelWithoutEvent =
+    isCancelled && !hasCancelPotonganEvent && dpVal > 0;
+
+  const potonganBatalVal = isCancelled && cancelInfo ? cancelInfo.retainedFee : 0;
+  const refundDitransferVal = isCancelled
+    ? legacyCancelWithoutEvent && cancelInfo
+      ? cancelInfo.refundAmount
+      : getRecordedCancelRefundAmount(r)
+    : 0;
+
+  const sisaVal = isCancelled
+    ? 0
+    : r.status_pembayaran === "lunas"
+    ? 0
+    : r.sisa_bayar !== undefined
+    ? Math.max(0, Number(r.sisa_bayar) || 0)
+    : Math.max(0, totalVal - dpVal);
+
+  const actualCashVal = isCancelled
+    ? Math.max(0, dpVal - refundDitransferVal) + paidFineVal
+    : dpVal + paidFineVal;
+
+  return {
+    hargaNormalVal,
+    diskonVal,
+    promoStatusLabel,
+    totalVal,
+    dpVal,
+    sisaVal,
+    fineAmount,
+    paidFineVal,
+    potonganBatalVal,
+    refundDitransferVal,
+    actualCashVal,
+    cleanCatatan,
+    isCancelled,
+    cancelInfo,
+  };
+}
+
 export async function exportTransactionsToExcel(options: {
   rentals: RentalTransaction[];
   branches: Branch[];
@@ -600,11 +696,17 @@ export async function exportTransactionsToExcel(options: {
     "Paket Durasi",
     "Tgl & Jam Ambil",
     "Tgl & Jam Kembali",
-    "Total Bayar (Rp)",
-    "DP (Rp)",
-    "Sisa Bayar (Rp)",
-    "Denda (Rp)",
-    "Pemasukan Diakui (Rp)",
+    "Harga Normal / Tanpa Diskon (Rp)",
+    "Diskon / Promo (Rp)",
+    "Status Promo",
+    "Harga Deal / Total Sewa (Rp)",
+    "Sudah Dibayar / DP (Rp)",
+    "Sisa Piutang Sewa (Rp)",
+    "Denda Ditetapkan (Rp)",
+    "Denda Dibayar (Rp)",
+    "Potongan Batal 25% (Rp)",
+    "Refund Ditransfer (Rp)",
+    "Pemasukan Kas Aktual (Rp)",
     "Status Pembayaran",
     "Status Sewa",
     "Lokasi Penggunaan",
@@ -628,7 +730,7 @@ export async function exportTransactionsToExcel(options: {
       height: 18,
       cells: [
         {
-          value: `Filter: ${filterLabel}  •  Total Data: ${rentals.length} transaksi  •  Diekspor: ${exportedAt}`,
+          value: `Filter: ${filterLabel}  •  Total Data: ${rentals.length} transaksi  •  Diekspor: ${exportedAt}  •  Transaksi lama tanpa snapshot promo menampilkan Status Promo "Data Lama" (Diskon Rp 0)`,
           styleId: "Subtitle",
           mergeAcross: headers.length - 1,
         },
@@ -636,7 +738,7 @@ export async function exportTransactionsToExcel(options: {
     },
     { height: 8, cells: [{ value: "" }] },
     {
-      height: 26,
+      height: 28,
       cells: headers.map((h) => ({ value: h, styleId: "Header" })),
     },
   ];
@@ -653,11 +755,17 @@ export async function exportTransactionsToExcel(options: {
     signedUrl: string;
   }> = [];
 
+  let totalHargaNormal = 0;
+  let totalDiskon = 0;
+  let totalDiscountedTx = 0;
   let totalRevenue = 0;
   let totalDp = 0;
   let totalRemaining = 0;
   let totalFine = 0;
-  let totalRecognizedIncome = 0;
+  let totalPaidFine = 0;
+  let totalPotonganBatal = 0;
+  let totalRefundDitransfer = 0;
+  let totalActualCash = 0;
 
   rentals.forEach((r, idx) => {
     const isAlt = idx % 2 === 1;
@@ -669,29 +777,22 @@ export async function exportTransactionsToExcel(options: {
     const branchObj = branches.find((b) => b.id === r.branch_id);
     const branchName =
       r.branches?.nama_cabang || branchObj?.nama_cabang || "-";
-    const totalVal = Number(r.total_bayar) || 0;
-    const dpVal = Number(r.dp) || 0;
-    const { fineAmount, cleanCatatan } = extractRentalFine(r);
-    const recognizedIncome = getRentalRecognizedIncome(r);
-    const isCancelled = r.status_sewa === "dibatalkan";
-    const cancelInfo = isCancelled
-      ? getRentalCancellationBreakdown(r)
-      : null;
-    const sisaVal = isCancelled
-      ? 0
-      : r.status_pembayaran === "lunas"
-      ? 0
-      : r.sisa_bayar !== undefined
-      ? Number(r.sisa_bayar) || 0
-      : Math.max(0, totalVal - dpVal);
 
-    if (!isCancelled) {
-      totalRevenue += totalVal;
-      totalDp += dpVal;
-      totalRemaining += sisaVal;
+    const fin = computeRentalExcelFinancials(r);
+
+    if (!fin.isCancelled) {
+      totalHargaNormal += fin.hargaNormalVal;
+      totalDiskon += fin.diskonVal;
+      if (fin.diskonVal > 0) totalDiscountedTx += 1;
+      totalRevenue += fin.totalVal;
+      totalDp += fin.dpVal;
+      totalRemaining += fin.sisaVal;
     }
-    totalFine += fineAmount;
-    totalRecognizedIncome += recognizedIncome;
+    totalFine += fin.fineAmount;
+    totalPaidFine += fin.paidFineVal;
+    totalPotonganBatal += fin.potonganBatalVal;
+    totalRefundDitransfer += fin.refundDitransferVal;
+    totalActualCash += fin.actualCashVal;
 
     const ambilStr = `${r.tanggal_pengambilan || "-"} ${
       r.jam_pengambilan ? r.jam_pengambilan.slice(0, 5) : ""
@@ -701,12 +802,14 @@ export async function exportTransactionsToExcel(options: {
     }`.trim();
 
     const cancelSummaryNote =
-      cancelInfo && cancelInfo.paidAmount > 0
-        ? `Potongan batal 25%: Rp ${cancelInfo.retainedFee.toLocaleString(
+      fin.cancelInfo && fin.cancelInfo.paidAmount > 0
+        ? `Potongan batal 25%: Rp ${fin.cancelInfo.retainedFee.toLocaleString(
             "id-ID"
-          )}, Refund: Rp ${cancelInfo.refundAmount.toLocaleString("id-ID")}`
+          )}, Hak Refund: Rp ${fin.cancelInfo.refundAmount.toLocaleString(
+            "id-ID"
+          )} (Ditransfer: Rp ${fin.refundDitransferVal.toLocaleString("id-ID")})`
         : "";
-    const catatanFinal = [cancelSummaryNote, cleanCatatan]
+    const catatanFinal = [cancelSummaryNote, fin.cleanCatatan]
       .filter(Boolean)
       .join(" | ");
 
@@ -762,11 +865,17 @@ export async function exportTransactionsToExcel(options: {
         { value: r.price_variants?.nama_varian || "-", styleId: cellStyle },
         { value: ambilStr, styleId: centerStyle },
         { value: kembaliStr, styleId: centerStyle },
-        { value: totalVal, type: "Number", styleId: currStyle },
-        { value: dpVal, type: "Number", styleId: currStyle },
-        { value: sisaVal, type: "Number", styleId: currStyle },
-        { value: fineAmount, type: "Number", styleId: currStyle },
-        { value: recognizedIncome, type: "Number", styleId: currStyle },
+        { value: fin.hargaNormalVal, type: "Number", styleId: currStyle },
+        { value: fin.diskonVal, type: "Number", styleId: currStyle },
+        { value: fin.promoStatusLabel, styleId: centerStyle },
+        { value: fin.totalVal, type: "Number", styleId: currStyle },
+        { value: fin.dpVal, type: "Number", styleId: currStyle },
+        { value: fin.sisaVal, type: "Number", styleId: currStyle },
+        { value: fin.fineAmount, type: "Number", styleId: currStyle },
+        { value: fin.paidFineVal, type: "Number", styleId: currStyle },
+        { value: fin.potonganBatalVal, type: "Number", styleId: currStyle },
+        { value: fin.refundDitransferVal, type: "Number", styleId: currStyle },
+        { value: fin.actualCashVal, type: "Number", styleId: currStyle },
         {
           value: formatPaymentStatusLabel(r.status_pembayaran),
           styleId: centerStyle,
@@ -783,34 +892,51 @@ export async function exportTransactionsToExcel(options: {
     });
   });
 
-  // Total summary row (including fines & 25% cancellation fees)
+  // Total summary row
   txRows.push({
     height: 24,
     cells: [
       {
-        value: "TOTAL KESELURUHAN (TERMASUK DENDA & POTONGAN BATAL 25%)",
+        value: "TOTAL KESELURUHAN (HARGA NORMAL, DISKON & KAS AKTUAL)",
         styleId: "TotalLabel",
         mergeAcross: 10,
       },
+      { value: totalHargaNormal, type: "Number", styleId: "TotalCurrency" },
+      { value: totalDiskon, type: "Number", styleId: "TotalCurrency" },
+      { value: `${totalDiscountedTx} Diskon`, styleId: "TotalNumber" },
       { value: totalRevenue, type: "Number", styleId: "TotalCurrency" },
       { value: totalDp, type: "Number", styleId: "TotalCurrency" },
       { value: totalRemaining, type: "Number", styleId: "TotalCurrency" },
       { value: totalFine, type: "Number", styleId: "TotalCurrency" },
-      { value: totalRecognizedIncome, type: "Number", styleId: "TotalCurrency" },
+      { value: totalPaidFine, type: "Number", styleId: "TotalCurrency" },
+      { value: totalPotonganBatal, type: "Number", styleId: "TotalCurrency" },
+      {
+        value: totalRefundDitransfer,
+        type: "Number",
+        styleId: "TotalCurrency",
+      },
+      { value: totalActualCash, type: "Number", styleId: "TotalCurrency" },
       { value: "", styleId: "TotalLabel", mergeAcross: 5 },
     ],
   });
 
-  // Sheet 2: Branch Summary
+  // Sheet 2: Branch Summary (termasuk perbandingan Pendapatan Tanpa Diskon vs Diskon vs Aktual)
   const summaryHeaders = [
     "Cabang",
     "Kota",
     "Total Transaksi",
+    "Transaksi Diskon",
     "Sedang Disewa",
     "Terjadwal",
     "Selesai",
     "Dibatalkan",
-    "Total Pendapatan (Rp)",
+    "Pendapatan Tanpa Diskon (Rp)",
+    "Total Diskon (Rp)",
+    "Pendapatan Setelah Diskon (Rp)",
+    "Denda Dibayar (Rp)",
+    "Potongan Batal 25% (Rp)",
+    "Sisa Piutang Sewa (Rp)",
+    "Pemasukan Kas Aktual (Rp)",
   ];
 
   const summaryRows: ExcelWorksheet["rows"] = [
@@ -818,7 +944,7 @@ export async function exportTransactionsToExcel(options: {
       height: 24,
       cells: [
         {
-          value: "RINGKASAN TRANSAKSI PER CABANG — SEWA IPHONE",
+          value: "RINGKASAN TRANSAKSI & DISKON PER CABANG — SEWA IPHONE",
           styleId: "Title",
           mergeAcross: summaryHeaders.length - 1,
         },
@@ -836,17 +962,24 @@ export async function exportTransactionsToExcel(options: {
     },
     { height: 8, cells: [{ value: "" }] },
     {
-      height: 24,
+      height: 28,
       cells: summaryHeaders.map((h) => ({ value: h, styleId: "Header" })),
     },
   ];
 
   let grandTotalTx = 0;
+  let grandDiscountedTx = 0;
   let grandActive = 0;
   let grandScheduled = 0;
   let grandDone = 0;
   let grandCancelled = 0;
-  let grandIncome = 0;
+  let grandHargaNormal = 0;
+  let grandDiskon = 0;
+  let grandAfterDiscount = 0;
+  let grandPaidFine = 0;
+  let grandPotonganBatal = 0;
+  let grandRemaining = 0;
+  let grandActualCash = 0;
 
   const branchGroups =
     branches.length > 0
@@ -877,17 +1010,43 @@ export async function exportTransactionsToExcel(options: {
     const cancelled = bRentals.filter(
       (r) => r.status_sewa === "dibatalkan"
     ).length;
-    const income = bRentals.reduce(
-      (sum, r) => sum + getRentalRecognizedIncome(r),
-      0
-    );
+
+    let bDiscountedTx = 0;
+    let bHargaNormal = 0;
+    let bDiskon = 0;
+    let bAfterDiscount = 0;
+    let bPaidFine = 0;
+    let bPotonganBatal = 0;
+    let bRemaining = 0;
+    let bActualCash = 0;
+
+    for (const r of bRentals) {
+      const fin = computeRentalExcelFinancials(r);
+      if (!fin.isCancelled) {
+        bHargaNormal += fin.hargaNormalVal;
+        bDiskon += fin.diskonVal;
+        if (fin.diskonVal > 0) bDiscountedTx += 1;
+        bAfterDiscount += fin.totalVal;
+        bRemaining += fin.sisaVal;
+      }
+      bPaidFine += fin.paidFineVal;
+      bPotonganBatal += fin.potonganBatalVal;
+      bActualCash += fin.actualCashVal;
+    }
 
     grandTotalTx += bRentals.length;
+    grandDiscountedTx += bDiscountedTx;
     grandActive += active;
     grandScheduled += scheduled;
     grandDone += done;
     grandCancelled += cancelled;
-    grandIncome += income;
+    grandHargaNormal += bHargaNormal;
+    grandDiskon += bDiskon;
+    grandAfterDiscount += bAfterDiscount;
+    grandPaidFine += bPaidFine;
+    grandPotonganBatal += bPotonganBatal;
+    grandRemaining += bRemaining;
+    grandActualCash += bActualCash;
 
     const isAlt = idx % 2 === 1;
     const cellStyle = isAlt ? "CellAlt" : "Cell";
@@ -900,11 +1059,18 @@ export async function exportTransactionsToExcel(options: {
         { value: b.nama_cabang, styleId: cellStyle },
         { value: b.kota, styleId: cellStyle },
         { value: bRentals.length, type: "Number", styleId: centerStyle },
+        { value: bDiscountedTx, type: "Number", styleId: centerStyle },
         { value: active, type: "Number", styleId: centerStyle },
         { value: scheduled, type: "Number", styleId: centerStyle },
         { value: done, type: "Number", styleId: centerStyle },
         { value: cancelled, type: "Number", styleId: centerStyle },
-        { value: income, type: "Number", styleId: currStyle },
+        { value: bHargaNormal, type: "Number", styleId: currStyle },
+        { value: bDiskon, type: "Number", styleId: currStyle },
+        { value: bAfterDiscount, type: "Number", styleId: currStyle },
+        { value: bPaidFine, type: "Number", styleId: currStyle },
+        { value: bPotonganBatal, type: "Number", styleId: currStyle },
+        { value: bRemaining, type: "Number", styleId: currStyle },
+        { value: bActualCash, type: "Number", styleId: currStyle },
       ],
     });
   });
@@ -914,11 +1080,18 @@ export async function exportTransactionsToExcel(options: {
     cells: [
       { value: "TOTAL KESELURUHAN", styleId: "TotalLabel", mergeAcross: 1 },
       { value: grandTotalTx, type: "Number", styleId: "TotalNumber" },
+      { value: grandDiscountedTx, type: "Number", styleId: "TotalNumber" },
       { value: grandActive, type: "Number", styleId: "TotalNumber" },
       { value: grandScheduled, type: "Number", styleId: "TotalNumber" },
       { value: grandDone, type: "Number", styleId: "TotalNumber" },
       { value: grandCancelled, type: "Number", styleId: "TotalNumber" },
-      { value: grandIncome, type: "Number", styleId: "TotalCurrency" },
+      { value: grandHargaNormal, type: "Number", styleId: "TotalCurrency" },
+      { value: grandDiskon, type: "Number", styleId: "TotalCurrency" },
+      { value: grandAfterDiscount, type: "Number", styleId: "TotalCurrency" },
+      { value: grandPaidFine, type: "Number", styleId: "TotalCurrency" },
+      { value: grandPotonganBatal, type: "Number", styleId: "TotalCurrency" },
+      { value: grandRemaining, type: "Number", styleId: "TotalCurrency" },
+      { value: grandActualCash, type: "Number", styleId: "TotalCurrency" },
     ],
   });
 
@@ -926,14 +1099,16 @@ export async function exportTransactionsToExcel(options: {
     {
       name: "Data Transaksi",
       columnWidths: [
-        36, 118, 130, 145, 115, 135, 72, 105, 105, 115, 115, 110, 95, 105, 95,
-        125, 110, 105, 135, 120, 210, 195,
+        36, 118, 130, 145, 115, 135, 72, 105, 105, 115, 115, 135, 115, 95, 130,
+        115, 115, 110, 110, 115, 115, 130, 110, 105, 135, 120, 220, 195,
       ],
       rows: txRows,
     },
     {
       name: "Ringkasan Cabang",
-      columnWidths: [155, 120, 95, 95, 90, 85, 90, 135],
+      columnWidths: [
+        155, 115, 90, 95, 85, 80, 75, 85, 145, 115, 145, 115, 125, 125, 140,
+      ],
       rows: summaryRows,
     },
   ];
@@ -1226,35 +1401,208 @@ export function exportSurveysToExcel(options: {
 
 export interface CashflowExportEntry {
   dateStr: string;
+  refId?: string;
   branchName: string;
   title: string;
   subtitle: string;
-  type: "income" | "expense";
+  type: "income" | "expense" | "non_kas";
+  categoryLabel?: string;
   amount: number;
   runningBalance: number;
   proofs?: ProofAttachment[];
   proofBucket?: ProofBucket;
 }
 
+export interface FinanceExportSummary {
+  uangMasukSewa: number;
+  dendaDibayar: number;
+  totalKasMasuk: number;
+  totalPengeluaran: number;
+  totalRefundPembatalan: number;
+  totalRefundKelebihan: number;
+  totalRefund: number;
+  totalKasKeluar: number;
+  saldoKasBersih: number;
+  pendapatanPotonganPembatalan: number;
+  diskonPeriode: number;
+  dendaDitetapkanPeriode: number;
+  piutangSewaSaatIni: number;
+  piutangDendaSaatIni: number;
+  totalPiutangSaatIni: number;
+  utangRefundSaatIni: number;
+  totalUntrackedLegacyDp: number;
+  legacyUnknownDiscountCount: number;
+}
+
+function formatRefId(prefix: "TRX" | "EXP", id?: string | null): string {
+  if (!id) return "-";
+  return `${prefix}-${id.slice(0, 8).toUpperCase()}`;
+}
+
+function isDateWithinPeriod(
+  dateStr: string,
+  startDate?: string | null,
+  endDate?: string | null
+): boolean {
+  if (!dateStr) return false;
+  if (startDate && dateStr < startDate) return false;
+  if (endDate && dateStr > endDate) return false;
+  return true;
+}
+
+function formatPercentLabel(part: number, total: number): string {
+  if (!Number.isFinite(part) || !Number.isFinite(total) || total <= 0) {
+    return "0.0%";
+  }
+  return `${((part / total) * 100).toFixed(1)}%`;
+}
+
+function formatMonthKeyLabel(monthKey: string): string {
+  const MONTHS = [
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+  ];
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m || m < 1 || m > 12) return monthKey;
+  return `${MONTHS[m - 1]} ${y}`;
+}
+
+function splitDpAndPelunasan(r: RentalTransaction): {
+  dpAwal: number;
+  pelunasan: number;
+} {
+  const history = normalizePaymentHistory(r.riwayat_pembayaran);
+  const untrackedLegacyDp = getUntrackedLegacyDp(r);
+  let dpAwal = untrackedLegacyDp;
+  let pelunasan = 0;
+
+  for (const ev of history) {
+    if (ev.tipe === "dp" && ev.arah === "masuk") {
+      dpAwal += ev.nominal;
+    } else if (
+      (ev.tipe === "pelunasan" || ev.tipe === "koreksi_dp") &&
+      ev.arah === "masuk"
+    ) {
+      pelunasan += ev.nominal;
+    } else if (ev.tipe === "refund_kelebihan_bayar" && ev.arah === "keluar") {
+      pelunasan -= Math.max(0, ev.nominal);
+    }
+  }
+
+  return {
+    dpAwal: Math.max(0, Math.round(dpAwal)),
+    pelunasan: Math.round(pelunasan),
+  };
+}
+
 export async function exportCashflowToExcel(options: {
   entries: CashflowExportEntry[];
   filterLabel?: string;
+  periodLabel?: string;
+  summary?: FinanceExportSummary;
+  analytics?: FinanceAnalyticsResult;
+  rentals?: RentalTransaction[];
+  expenses?: ExpenseRecord[];
+  branches?: Branch[];
+  selectedBranchId?: string;
+  startDate?: string | null;
+  endDate?: string | null;
 }) {
-  const { entries, filterLabel = "Semua Cabang" } = options;
+  const {
+    entries,
+    filterLabel = "Semua Cabang",
+    periodLabel = "Semua Periode",
+    summary,
+    analytics: passedAnalytics,
+    rentals = [],
+    expenses = [],
+    branches = [],
+    selectedBranchId = "all",
+    startDate = null,
+    endDate = null,
+  } = options;
   const exportedAt = formatDateTimeId(new Date().toISOString());
 
-  // Ambil Signed URL berlaku 7 hari untuk seluruh bukti pemasukan & pengeluaran
+  const analytics =
+    passedAnalytics ||
+    (rentals.length > 0 || expenses.length > 0
+      ? computeFinanceAnalytics({
+          rentals,
+          expenses,
+          branches,
+          branchId: selectedBranchId,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+        })
+      : null);
+
+  const branchRentals =
+    selectedBranchId === "all"
+      ? rentals
+      : rentals.filter((r) => r.branch_id === selectedBranchId);
+
+  const scopedRentals = branchRentals.filter((r) => {
+    if (!startDate && !endDate) return true;
+    const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+      0,
+      10
+    );
+    if (isDateWithinPeriod(txDate, startDate, endDate)) return true;
+    const history = normalizePaymentHistory(r.riwayat_pembayaran);
+    return history.some((ev) => isDateWithinPeriod(ev.tanggal, startDate, endDate));
+  });
+
+  // Transaksi non-batal pada periode berdasarkan tanggal sewa untuk analisis Potensi Tanpa Diskon
+  const periodNonCancelledRentals = branchRentals.filter((r) => {
+    if (r.status_sewa === "dibatalkan") return false;
+    const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+      0,
+      10
+    );
+    return isDateWithinPeriod(txDate, startDate, endDate);
+  });
+
+  let potensiTanpaDiskon = 0;
+  let totalDiskonContract = 0;
+  let pendapatanSetelahDiskon = 0;
+  let discountedTxCount = 0;
+  periodNonCancelledRentals.forEach((r) => {
+    const fin = computeRentalExcelFinancials(r);
+    potensiTanpaDiskon += fin.hargaNormalVal;
+    totalDiskonContract += fin.diskonVal;
+    pendapatanSetelahDiskon += fin.totalVal;
+    if (fin.diskonVal > 0) discountedTxCount += 1;
+  });
+
+  const filteredExpenses = analytics?.filteredExpenses || [];
+
+  // Kumpulkan seluruh path bukti dari buku kas + pengeluaran untuk fetch Signed URL 7 hari sekali jalan
   const rentalPaths: string[] = [];
   const expensePaths: string[] = [];
   entries.forEach((item) => {
     const bucket: ProofBucket =
       item.proofBucket ||
-      (item.type === "income" ? "rental-proofs" : "expense-proofs");
+      (item.type === "expense" ? "expense-proofs" : "rental-proofs");
     const list = normalizeProofAttachments(item.proofs, bucket);
     list.forEach((p) => {
       if (bucket === "rental-proofs") rentalPaths.push(p.path);
       else expensePaths.push(p.path);
     });
+  });
+  filteredExpenses.forEach((e) => {
+    normalizeProofAttachments(e.bukti_pengeluaran, "expense-proofs").forEach(
+      (p) => expensePaths.push(p.path)
+    );
   });
 
   const [rentalUrlMap, expenseUrlMap] = await Promise.all([
@@ -1262,54 +1610,11 @@ export async function exportCashflowToExcel(options: {
     fetchProofSignedUrlMap("expense-proofs", expensePaths),
   ]);
 
-  let totalIncome = 0;
-  let totalExpense = 0;
-  entries.forEach((e) => {
-    if (e.type === "income") totalIncome += Number(e.amount) || 0;
-    else totalExpense += Number(e.amount) || 0;
-  });
-
-  const rows: ExcelWorksheet["rows"] = [
-    {
-      height: 28,
-      cells: [
-        {
-          value: `LAPORAN ARUS KAS & KEUANGAN (${filterLabel})`,
-          styleId: "Title",
-          mergeAcross: 9,
-        },
-      ],
-    },
-    {
-      height: 19,
-      cells: [
-        {
-          value: `Diekspor pada: ${exportedAt} • Total Catatan: ${entries.length}`,
-          styleId: "Subtitle",
-          mergeAcross: 9,
-        },
-      ],
-    },
-    { height: 8, cells: [{ value: "" }] },
-    {
-      height: 26,
-      cells: [
-        { value: "No", styleId: "Header" },
-        { value: "Tanggal", styleId: "Header" },
-        { value: "Cabang", styleId: "Header" },
-        { value: "Tipe", styleId: "Header" },
-        { value: "Deskripsi", styleId: "Header" },
-        { value: "Keterangan", styleId: "Header" },
-        { value: "Pemasukan (Rp)", styleId: "Header" },
-        { value: "Pengeluaran (Rp)", styleId: "Header" },
-        { value: "Saldo Akumulasi (Rp)", styleId: "Header" },
-        { value: "Bukti Transaksi / Pengeluaran (Link 7 Hari)", styleId: "Header" },
-      ],
-    },
-  ];
+  const branchNameById = new Map<string, string>();
+  branches.forEach((b) => branchNameById.set(b.id, getBranchDisplayName(b)));
 
   const proofAttachmentRows: Array<{
-    rowNo: number;
+    refId: string;
     dateStr: string;
     branchName: string;
     typeLabel: string;
@@ -1319,6 +1624,785 @@ export async function exportCashflowToExcel(options: {
     fileName: string;
     signedUrl: string;
   }> = [];
+  const seenProofKeys = new Set<string>();
+
+  const registerProofRows = (
+    refId: string,
+    dateStr: string,
+    branchName: string,
+    typeLabel: string,
+    title: string,
+    resolvedUrls: Array<{ proof: ProofAttachment; url: string }>
+  ) => {
+    resolvedUrls.forEach((x, pIdx) => {
+      const dedupeKey = `${refId}|${x.proof.path}`;
+      if (seenProofKeys.has(dedupeKey)) return;
+      seenProofKeys.add(dedupeKey);
+      proofAttachmentRows.push({
+        refId,
+        dateStr,
+        branchName,
+        typeLabel,
+        title,
+        proofIndex: pIdx + 1,
+        totalProofs: resolvedUrls.length,
+        fileName: x.proof.name,
+        signedUrl: x.url,
+      });
+    });
+  };
+
+  const sheetsToBuild: ExcelWorksheet[] = [];
+
+  // =========================================================================
+  // SHEET 1: RINGKASAN KEUANGAN (EKSEKUTIF)
+  // =========================================================================
+  const s = summary || (analytics
+    ? {
+        uangMasukSewa: analytics.uangMasukSewa,
+        dendaDibayar: analytics.dendaDibayar,
+        totalKasMasuk: analytics.totalKasMasuk,
+        totalPengeluaran: analytics.totalPengeluaran,
+        totalRefundPembatalan: analytics.totalRefundPembatalan,
+        totalRefundKelebihan: analytics.totalRefundKelebihan,
+        totalRefund: analytics.totalRefund,
+        totalKasKeluar: analytics.totalKasKeluar,
+        saldoKasBersih: analytics.saldoKasBersih,
+        pendapatanPotonganPembatalan: analytics.pendapatanPotonganPembatalan,
+        diskonPeriode: analytics.diskonPeriode,
+        dendaDitetapkanPeriode: analytics.dendaDitetapkanPeriode,
+        piutangSewaSaatIni: analytics.piutangSewaSaatIni,
+        piutangDendaSaatIni: analytics.piutangDendaSaatIni,
+        totalPiutangSaatIni: analytics.totalPiutangSaatIni,
+        utangRefundSaatIni: analytics.utangRefundSaatIni,
+        totalUntrackedLegacyDp: analytics.totalUntrackedLegacyDp,
+        legacyUnknownDiscountCount: analytics.legacyUnknownDiscountCount,
+      }
+    : null);
+
+  if (s) {
+    const expenseRatioStr = formatPercentLabel(s.totalKasKeluar, s.totalKasMasuk);
+    const effectiveDiscountDisplay =
+      totalDiskonContract > 0 ? totalDiskonContract : s.diskonPeriode;
+    const discountPctStr = formatPercentLabel(
+      effectiveDiscountDisplay,
+      potensiTanpaDiskon
+    );
+
+    const summaryRows: ExcelWorksheet["rows"] = [
+      {
+        height: 28,
+        cells: [
+          {
+            value: `LAPORAN RINGKASAN KEUANGAN — SEWA IPHONE`,
+            styleId: "Title",
+            mergeAcross: 3,
+          },
+        ],
+      },
+      {
+        height: 19,
+        cells: [
+          {
+            value: `Cabang: ${filterLabel}  •  Periode: ${periodLabel}  •  Diekspor: ${exportedAt}`,
+            styleId: "Subtitle",
+            mergeAcross: 3,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 24,
+        cells: [
+          { value: "Kategori", styleId: "Header" },
+          { value: "Komponen Keuangan", styleId: "Header" },
+          { value: "Nominal (Rp)", styleId: "Header" },
+          { value: "Keterangan / Analisis", styleId: "Header" },
+        ],
+      },
+      // Bagian A: Arus Kas Aktual
+      {
+        height: 22,
+        cells: [
+          {
+            value: "A. ARUS KAS AKTUAL PERIODE",
+            styleId: "SectionHeader",
+            mergeAcross: 3,
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kas Masuk", styleId: "Cell" },
+          { value: "Pemasukan Sewa (DP + Pelunasan)", styleId: "Cell" },
+          { value: s.uangMasukSewa, type: "Number", styleId: "Currency" },
+          { value: "Seluruh pembayaran sewa masuk pada periode", styleId: "Cell" },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kas Masuk", styleId: "CellAlt" },
+          { value: "Pemasukan Denda (Denda Dibayar)", styleId: "CellAlt" },
+          { value: s.dendaDibayar, type: "Number", styleId: "CurrencyAlt" },
+          { value: "Hanya denda yang sudah dibayar aktual", styleId: "CellAlt" },
+        ],
+      },
+      {
+        height: 23,
+        cells: [
+          { value: "Subtotal", styleId: "TotalLabel" },
+          { value: "Total Kas Masuk Periode", styleId: "TotalLabel" },
+          { value: s.totalKasMasuk, type: "Number", styleId: "TotalCurrency" },
+          { value: "Pemasukan Sewa + Denda Dibayar", styleId: "TotalLabel" },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kas Keluar", styleId: "Cell" },
+          { value: "Pengeluaran Operasional", styleId: "Cell" },
+          { value: s.totalPengeluaran, type: "Number", styleId: "Currency" },
+          {
+            value: `${filteredExpenses.length} catatan pengeluaran (lihat sheet Detail Pengeluaran)`,
+            styleId: "Cell",
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kas Keluar", styleId: "CellAlt" },
+          { value: "Refund Pembatalan (Aktual)", styleId: "CellAlt" },
+          {
+            value: s.totalRefundPembatalan,
+            type: "Number",
+            styleId: "CurrencyAlt",
+          },
+          { value: "Dana batal yang sudah benar-benar ditransfer", styleId: "CellAlt" },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kas Keluar", styleId: "Cell" },
+          { value: "Refund Kelebihan Bayar (Aktual)", styleId: "Cell" },
+          { value: s.totalRefundKelebihan, type: "Number", styleId: "Currency" },
+          { value: "Pengembalian kelebihan bayar aktual", styleId: "Cell" },
+        ],
+      },
+      {
+        height: 23,
+        cells: [
+          { value: "Subtotal", styleId: "TotalLabel" },
+          { value: "Total Kas Keluar Periode", styleId: "TotalLabel" },
+          { value: s.totalKasKeluar, type: "Number", styleId: "TotalCurrency" },
+          { value: "Pengeluaran Operasional + Total Refund Aktual", styleId: "TotalLabel" },
+        ],
+      },
+      {
+        height: 25,
+        cells: [
+          { value: "SALDO BERSIH", styleId: "TotalLabel" },
+          { value: "Saldo Kas Bersih Periode (Masuk − Keluar)", styleId: "TotalLabel" },
+          { value: s.saldoKasBersih, type: "Number", styleId: "TotalCurrency" },
+          { value: `Rasio Kas Keluar / Masuk: ${expenseRatioStr}`, styleId: "TotalLabel" },
+        ],
+      },
+      { height: 10, cells: [{ value: "" }] },
+      // Bagian B: Analisis Potensi Pendapatan, Diskon & Non-Kas
+      {
+        height: 22,
+        cells: [
+          {
+            value: "B. PERBANDINGAN PENDAPATAN TANPA DISKON VS DISKON & NON-KAS (PERIODE)",
+            styleId: "SectionHeader",
+            mergeAcross: 3,
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Potensi Pendapatan", styleId: "Cell" },
+          { value: "Potensi Pendapatan Sewa Tanpa Diskon", styleId: "Cell" },
+          { value: potensiTanpaDiskon, type: "Number", styleId: "Currency" },
+          {
+            value: `${periodNonCancelledRentals.length} transaksi non-batal (nilai harga normal sebelum promo)`,
+            styleId: "Cell",
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Potongan Promo", styleId: "CellAlt" },
+          { value: "Total Diskon Diberikan", styleId: "CellAlt" },
+          {
+            value: effectiveDiscountDisplay,
+            type: "Number",
+            styleId: "CurrencyAlt",
+          },
+          {
+            value: `${discountedTxCount} transaksi berdiskon (${discountPctStr} dari potensi normal)`,
+            styleId: "CellAlt",
+          },
+        ],
+      },
+      {
+        height: 23,
+        cells: [
+          { value: "Nilai Kontrak Aktual", styleId: "TotalLabel" },
+          { value: "Pendapatan Sewa Setelah Diskon", styleId: "TotalLabel" },
+          {
+            value: pendapatanSetelahDiskon,
+            type: "Number",
+            styleId: "TotalCurrency",
+          },
+          {
+            value: "Potensi Tanpa Diskon − Total Diskon (sebagian bisa masih piutang)",
+            styleId: "TotalLabel",
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Non-Kas Pembatalan", styleId: "Cell" },
+          { value: "Potongan Pembatalan 25% (Non-Kas)", styleId: "Cell" },
+          {
+            value: s.pendapatanPotonganPembatalan,
+            type: "Number",
+            styleId: "Currency",
+          },
+          {
+            value: `${analytics?.jumlahPembatalanPeriode ?? 0} pembatalan — sudah ditahan di kas masuk`,
+            styleId: "Cell",
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Non-Kas Denda", styleId: "CellAlt" },
+          { value: "Denda Ditetapkan pada Periode", styleId: "CellAlt" },
+          {
+            value: s.dendaDitetapkanPeriode,
+            type: "Number",
+            styleId: "CurrencyAlt",
+          },
+          {
+            value: "Nominal penetapan/penyesuaian denda pada periode ini",
+            styleId: "CellAlt",
+          },
+        ],
+      },
+      { height: 10, cells: [{ value: "" }] },
+      // Bagian C: Posisi Snapshot Lintas Periode
+      {
+        height: 22,
+        cells: [
+          {
+            value: "C. POSISI PIUTANG & KEWAJIBAN REFUND SAAT INI (LINTAS PERIODE)",
+            styleId: "SectionHeader",
+            mergeAcross: 3,
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Piutang Aktif", styleId: "Cell" },
+          { value: "Piutang Sewa Aktif (Belum Lunas)", styleId: "Cell" },
+          { value: s.piutangSewaSaatIni, type: "Number", styleId: "Currency" },
+          {
+            value: `${analytics?.jumlahTransaksiPiutangSewa ?? 0} transaksi aktif belum lunas`,
+            styleId: "Cell",
+          },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Piutang Aktif", styleId: "CellAlt" },
+          { value: "Piutang Denda Aktif (Belum Dibayar)", styleId: "CellAlt" },
+          {
+            value: s.piutangDendaSaatIni,
+            type: "Number",
+            styleId: "CurrencyAlt",
+          },
+          {
+            value: `${analytics?.jumlahTransaksiPiutangDenda ?? 0} transaksi dengan denda belum dibayar`,
+            styleId: "CellAlt",
+          },
+        ],
+      },
+      {
+        height: 23,
+        cells: [
+          { value: "Total Piutang", styleId: "TotalLabel" },
+          { value: "Total Piutang Belum Dibayar", styleId: "TotalLabel" },
+          {
+            value: s.totalPiutangSaatIni,
+            type: "Number",
+            styleId: "TotalCurrency",
+          },
+          { value: "Piutang Sewa + Piutang Denda (lihat sheet Piutang & Refund)", styleId: "TotalLabel" },
+        ],
+      },
+      {
+        height: 21,
+        cells: [
+          { value: "Kewajiban Refund", styleId: "Cell" },
+          { value: "Kewajiban Refund Belum Ditransfer", styleId: "Cell" },
+          { value: s.utangRefundSaatIni, type: "Number", styleId: "Currency" },
+          {
+            value: `${analytics?.jumlahTransaksiUtangRefund ?? 0} pembatalan menunggu transfer refund`,
+            styleId: "Cell",
+          },
+        ],
+      },
+    ];
+
+    sheetsToBuild.push({
+      name: "Ringkasan Keuangan",
+      columnWidths: [165, 285, 140, 315],
+      rows: summaryRows,
+    });
+  }
+
+  // =========================================================================
+  // SHEET 2: ANALISIS DISKON, DENDA & KINERJA PER CABANG / BULAN
+  // =========================================================================
+  if (rentals.length > 0 || expenses.length > 0) {
+    const analysisHeadersBranch = [
+      "Cabang",
+      "Kota",
+      "Jml Trx",
+      "Trx Diskon",
+      "Potensi Tanpa Diskon (Rp)",
+      "Total Diskon (Rp)",
+      "% Diskon",
+      "Pendapatan Setelah Diskon (Rp)",
+      "Kas Masuk Sewa (Rp)",
+      "Denda Ditetapkan (Rp)",
+      "Denda Dibayar (Rp)",
+      "Piutang Denda (Rp)",
+      "Pengeluaran (Rp)",
+      "Refund Aktual (Rp)",
+      "Saldo Kas Bersih (Rp)",
+    ];
+
+    const analysisRows: ExcelWorksheet["rows"] = [
+      {
+        height: 28,
+        cells: [
+          {
+            value: "ANALISIS DISKON, DENDA & ARUS KAS PER CABANG DAN BULAN",
+            styleId: "Title",
+            mergeAcross: 14,
+          },
+        ],
+      },
+      {
+        height: 19,
+        cells: [
+          {
+            value: `Cabang: ${filterLabel}  •  Periode: ${periodLabel}  •  Perbandingan pendapatan sebelum diskon vs setelah diskon, denda, dan kas aktual`,
+            styleId: "Subtitle",
+            mergeAcross: 14,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 22,
+        cells: [
+          {
+            value: "1. REKAPITULASI PER CABANG (PERIODE AKTIF)",
+            styleId: "SectionHeader",
+            mergeAcross: 14,
+          },
+        ],
+      },
+      {
+        height: 28,
+        cells: analysisHeadersBranch.map((h) => ({ value: h, styleId: "Header" })),
+      },
+    ];
+
+    const targetBranches =
+      selectedBranchId !== "all"
+        ? branches.filter((b) => b.id === selectedBranchId)
+        : branches.length > 0
+        ? branches
+        : Array.from(
+            new Map(
+              rentals.map((r) => [
+                r.branch_id,
+                {
+                  id: r.branch_id,
+                  nama_cabang: r.branches?.nama_cabang || "Cabang",
+                  kota: r.branches?.kota || "-",
+                  alamat: null,
+                } as Branch,
+              ])
+            ).values()
+          );
+
+    let gTrx = 0;
+    let gDiskonTrx = 0;
+    let gPotensi = 0;
+    let gDiskon = 0;
+    let gAfterDiskon = 0;
+    let gKasSewa = 0;
+    let gDendaTetap = 0;
+    let gDendaBayar = 0;
+    let gPiutangDenda = 0;
+    let gPengeluaran = 0;
+    let gRefund = 0;
+    let gSaldo = 0;
+
+    targetBranches.forEach((b, idx) => {
+      const bAnalytics = computeFinanceAnalytics({
+        rentals,
+        expenses,
+        branches,
+        branchId: b.id,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      const bPeriodNonCancel = rentals.filter((r) => {
+        if (r.branch_id !== b.id || r.status_sewa === "dibatalkan") return false;
+        const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+          0,
+          10
+        );
+        return isDateWithinPeriod(txDate, startDate, endDate);
+      });
+
+      let bPotensi = 0;
+      let bDiskon = 0;
+      let bAfterDiskon = 0;
+      let bDiskonTrx = 0;
+      bPeriodNonCancel.forEach((r) => {
+        const fin = computeRentalExcelFinancials(r);
+        bPotensi += fin.hargaNormalVal;
+        bDiskon += fin.diskonVal;
+        bAfterDiskon += fin.totalVal;
+        if (fin.diskonVal > 0) bDiskonTrx += 1;
+      });
+
+      gTrx += bPeriodNonCancel.length;
+      gDiskonTrx += bDiskonTrx;
+      gPotensi += bPotensi;
+      gDiskon += bDiskon;
+      gAfterDiskon += bAfterDiskon;
+      gKasSewa += bAnalytics.uangMasukSewa;
+      gDendaTetap += bAnalytics.dendaDitetapkanPeriode;
+      gDendaBayar += bAnalytics.dendaDibayar;
+      gPiutangDenda += bAnalytics.piutangDendaSaatIni;
+      gPengeluaran += bAnalytics.totalPengeluaran;
+      gRefund += bAnalytics.totalRefund;
+      gSaldo += bAnalytics.saldoKasBersih;
+
+      const isAlt = idx % 2 === 1;
+      const cellStyle = isAlt ? "CellAlt" : "Cell";
+      const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+      const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+      analysisRows.push({
+        height: 21,
+        cells: [
+          { value: getBranchDisplayName(b), styleId: cellStyle },
+          { value: b.kota || "-", styleId: cellStyle },
+          { value: bPeriodNonCancel.length, type: "Number", styleId: centerStyle },
+          { value: bDiskonTrx, type: "Number", styleId: centerStyle },
+          { value: bPotensi, type: "Number", styleId: currStyle },
+          { value: bDiskon, type: "Number", styleId: currStyle },
+          { value: formatPercentLabel(bDiskon, bPotensi), styleId: centerStyle },
+          { value: bAfterDiskon, type: "Number", styleId: currStyle },
+          { value: bAnalytics.uangMasukSewa, type: "Number", styleId: currStyle },
+          { value: bAnalytics.dendaDitetapkanPeriode, type: "Number", styleId: currStyle },
+          { value: bAnalytics.dendaDibayar, type: "Number", styleId: currStyle },
+          { value: bAnalytics.piutangDendaSaatIni, type: "Number", styleId: currStyle },
+          { value: bAnalytics.totalPengeluaran, type: "Number", styleId: currStyle },
+          { value: bAnalytics.totalRefund, type: "Number", styleId: currStyle },
+          { value: bAnalytics.saldoKasBersih, type: "Number", styleId: currStyle },
+        ],
+      });
+    });
+
+    analysisRows.push({
+      height: 24,
+      cells: [
+        { value: "TOTAL PER CABANG", styleId: "TotalLabel", mergeAcross: 1 },
+        { value: gTrx, type: "Number", styleId: "TotalNumber" },
+        { value: gDiskonTrx, type: "Number", styleId: "TotalNumber" },
+        { value: gPotensi, type: "Number", styleId: "TotalCurrency" },
+        { value: gDiskon, type: "Number", styleId: "TotalCurrency" },
+        { value: formatPercentLabel(gDiskon, gPotensi), styleId: "TotalNumber" },
+        { value: gAfterDiskon, type: "Number", styleId: "TotalCurrency" },
+        { value: gKasSewa, type: "Number", styleId: "TotalCurrency" },
+        { value: gDendaTetap, type: "Number", styleId: "TotalCurrency" },
+        { value: gDendaBayar, type: "Number", styleId: "TotalCurrency" },
+        { value: gPiutangDenda, type: "Number", styleId: "TotalCurrency" },
+        { value: gPengeluaran, type: "Number", styleId: "TotalCurrency" },
+        { value: gRefund, type: "Number", styleId: "TotalCurrency" },
+        { value: gSaldo, type: "Number", styleId: "TotalCurrency" },
+      ],
+    });
+
+    // Bagian 2: Tren Bulanan
+    const monthlySeries = buildMonthlyFinanceSeries({
+      rentals,
+      expenses,
+      branches,
+      branchId: selectedBranchId,
+    });
+
+    // Kumpulkan potensi tanpa diskon & diskon per bulan (berdasarkan tanggal sewa non-batal)
+    const monthContractMap = new Map<
+      string,
+      {
+        trxCount: number;
+        diskonTrx: number;
+        potensi: number;
+        diskon: number;
+        afterDiskon: number;
+      }
+    >();
+
+    branchRentals.forEach((r) => {
+      if (r.status_sewa === "dibatalkan") return;
+      const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+        0,
+        10
+      );
+      if (txDate.length < 7) return;
+      if (!isDateWithinPeriod(txDate, startDate, endDate)) return;
+      const mKey = txDate.slice(0, 7);
+      const cur = monthContractMap.get(mKey) || {
+        trxCount: 0,
+        diskonTrx: 0,
+        potensi: 0,
+        diskon: 0,
+        afterDiskon: 0,
+      };
+      const fin = computeRentalExcelFinancials(r);
+      cur.trxCount += 1;
+      if (fin.diskonVal > 0) cur.diskonTrx += 1;
+      cur.potensi += fin.hargaNormalVal;
+      cur.diskon += fin.diskonVal;
+      cur.afterDiskon += fin.totalVal;
+      monthContractMap.set(mKey, cur);
+    });
+
+    const filteredMonths = monthlySeries.filter((pt) => {
+      const mStart = `${pt.monthKey}-01`;
+      const mEnd = `${pt.monthKey}-31`;
+      if (startDate && mEnd < startDate) return false;
+      if (endDate && mStart > endDate) return false;
+      const hasContract = (monthContractMap.get(pt.monthKey)?.trxCount || 0) > 0;
+      const hasCash =
+        pt.income > 0 ||
+        pt.expense > 0 ||
+        pt.potonganPembatalan > 0 ||
+        pt.diskon > 0 ||
+        pt.dendaDitetapkan !== 0;
+      return hasContract || hasCash;
+    });
+
+    analysisRows.push({ height: 14, cells: [{ value: "" }] });
+    analysisRows.push({
+      height: 22,
+      cells: [
+        {
+          value: "2. TREN BULANAN — DISKON, DENDA & ARUS KAS",
+          styleId: "SectionHeader",
+          mergeAcross: 14,
+        },
+      ],
+    });
+    analysisRows.push({
+      height: 28,
+      cells: [
+        { value: "Bulan", styleId: "Header", mergeAcross: 1 },
+        { value: "Jml Trx", styleId: "Header" },
+        { value: "Trx Diskon", styleId: "Header" },
+        { value: "Potensi Tanpa Diskon (Rp)", styleId: "Header" },
+        { value: "Total Diskon (Rp)", styleId: "Header" },
+        { value: "% Diskon", styleId: "Header" },
+        { value: "Pendapatan Setelah Diskon (Rp)", styleId: "Header" },
+        { value: "Kas Masuk Sewa (Rp)", styleId: "Header" },
+        { value: "Denda Ditetapkan (Rp)", styleId: "Header" },
+        { value: "Denda Dibayar (Rp)", styleId: "Header" },
+        { value: "Potongan Batal 25% (Rp)", styleId: "Header" },
+        { value: "Pengeluaran (Rp)", styleId: "Header" },
+        { value: "Refund Aktual (Rp)", styleId: "Header" },
+        { value: "Saldo Kas Bersih (Rp)", styleId: "Header" },
+      ],
+    });
+
+    let mTrx = 0;
+    let mDiskonTrx = 0;
+    let mPotensi = 0;
+    let mDiskon = 0;
+    let mAfterDiskon = 0;
+    let mKasSewa = 0;
+    let mDendaTetap = 0;
+    let mDendaBayar = 0;
+    let mPotBatal = 0;
+    let mPengeluaran = 0;
+    let mRefund = 0;
+    let mSaldo = 0;
+
+    if (filteredMonths.length === 0) {
+      analysisRows.push({
+        height: 21,
+        cells: [
+          {
+            value: "Belum ada aktivitas keuangan bulanan pada filter periode ini.",
+            styleId: "CellCenter",
+            mergeAcross: 14,
+          },
+        ],
+      });
+    } else {
+      filteredMonths.forEach((pt, idx) => {
+        const mc = monthContractMap.get(pt.monthKey) || {
+          trxCount: 0,
+          diskonTrx: 0,
+          potensi: 0,
+          diskon: 0,
+          afterDiskon: 0,
+        };
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+        mTrx += mc.trxCount;
+        mDiskonTrx += mc.diskonTrx;
+        mPotensi += mc.potensi;
+        mDiskon += mc.diskon;
+        mAfterDiskon += mc.afterDiskon;
+        mKasSewa += pt.uangMasukSewa;
+        mDendaTetap += pt.dendaDitetapkan;
+        mDendaBayar += pt.dendaDibayar;
+        mPotBatal += pt.potonganPembatalan;
+        mPengeluaran += pt.pengeluaran;
+        mRefund += pt.refund;
+        mSaldo += pt.net;
+
+        analysisRows.push({
+          height: 21,
+          cells: [
+            {
+              value: formatMonthKeyLabel(pt.monthKey),
+              styleId: cellStyle,
+              mergeAcross: 1,
+            },
+            { value: mc.trxCount, type: "Number", styleId: centerStyle },
+            { value: mc.diskonTrx, type: "Number", styleId: centerStyle },
+            { value: mc.potensi, type: "Number", styleId: currStyle },
+            { value: mc.diskon, type: "Number", styleId: currStyle },
+            {
+              value: formatPercentLabel(mc.diskon, mc.potensi),
+              styleId: centerStyle,
+            },
+            { value: mc.afterDiskon, type: "Number", styleId: currStyle },
+            { value: pt.uangMasukSewa, type: "Number", styleId: currStyle },
+            { value: pt.dendaDitetapkan, type: "Number", styleId: currStyle },
+            { value: pt.dendaDibayar, type: "Number", styleId: currStyle },
+            { value: pt.potonganPembatalan, type: "Number", styleId: currStyle },
+            { value: pt.pengeluaran, type: "Number", styleId: currStyle },
+            { value: pt.refund, type: "Number", styleId: currStyle },
+            { value: pt.net, type: "Number", styleId: currStyle },
+          ],
+        });
+      });
+
+      analysisRows.push({
+        height: 24,
+        cells: [
+          { value: "TOTAL BULANAN", styleId: "TotalLabel", mergeAcross: 1 },
+          { value: mTrx, type: "Number", styleId: "TotalNumber" },
+          { value: mDiskonTrx, type: "Number", styleId: "TotalNumber" },
+          { value: mPotensi, type: "Number", styleId: "TotalCurrency" },
+          { value: mDiskon, type: "Number", styleId: "TotalCurrency" },
+          { value: formatPercentLabel(mDiskon, mPotensi), styleId: "TotalNumber" },
+          { value: mAfterDiskon, type: "Number", styleId: "TotalCurrency" },
+          { value: mKasSewa, type: "Number", styleId: "TotalCurrency" },
+          { value: mDendaTetap, type: "Number", styleId: "TotalCurrency" },
+          { value: mDendaBayar, type: "Number", styleId: "TotalCurrency" },
+          { value: mPotBatal, type: "Number", styleId: "TotalCurrency" },
+          { value: mPengeluaran, type: "Number", styleId: "TotalCurrency" },
+          { value: mRefund, type: "Number", styleId: "TotalCurrency" },
+          { value: mSaldo, type: "Number", styleId: "TotalCurrency" },
+        ],
+      });
+    }
+
+    sheetsToBuild.push({
+      name: "Analisis Diskon & Cabang",
+      columnWidths: [
+        150, 105, 72, 78, 138, 115, 72, 138, 125, 115, 115, 118, 120, 112, 135,
+      ],
+      rows: analysisRows,
+    });
+  }
+
+  // =========================================================================
+  // SHEET 3: BUKU KAS (PERGERAKAN UANG AKTUAL KRONOLOGIS)
+  // =========================================================================
+  let totalIncome = 0;
+  let totalExpense = 0;
+  entries.forEach((e) => {
+    if (e.type === "income") totalIncome += Number(e.amount) || 0;
+    else if (e.type === "expense") totalExpense += Math.max(0, Number(e.amount) || 0);
+  });
+
+  const cashbookRows: ExcelWorksheet["rows"] = [
+    {
+      height: 28,
+      cells: [
+        {
+          value: `BUKU KAS & ARUS KAS AKTUAL (${filterLabel} — ${periodLabel})`,
+          styleId: "Title",
+          mergeAcross: 10,
+        },
+      ],
+    },
+    {
+      height: 19,
+      cells: [
+        {
+          value: `Diekspor: ${exportedAt}  •  Total Catatan: ${entries.length}  •  DP, pelunasan, denda dibayar, pengeluaran & refund tercatat sesuai tanggal aktual`,
+          styleId: "Subtitle",
+          mergeAcross: 10,
+        },
+      ],
+    },
+    { height: 8, cells: [{ value: "" }] },
+    {
+      height: 26,
+      cells: [
+        { value: "No", styleId: "Header" },
+        { value: "Tanggal Aktual", styleId: "Header" },
+        { value: "Ref ID", styleId: "Header" },
+        { value: "Cabang", styleId: "Header" },
+        { value: "Klasifikasi", styleId: "Header" },
+        { value: "Deskripsi", styleId: "Header" },
+        { value: "Rincian & Catatan", styleId: "Header" },
+        { value: "Kas Masuk (Rp)", styleId: "Header" },
+        { value: "Kas Keluar (Rp)", styleId: "Header" },
+        { value: "Saldo Berjalan (Rp)", styleId: "Header" },
+        { value: "Bukti (Link 7 Hari)", styleId: "Header" },
+      ],
+    },
+  ];
 
   entries.forEach((item, idx) => {
     const isAlt = idx % 2 === 1;
@@ -1327,28 +2411,33 @@ export async function exportCashflowToExcel(options: {
     const currStyle = isAlt ? "CurrencyAlt" : "Currency";
     const linkStyle = isAlt ? "LinkAlt" : "Link";
 
+    const typeLabel =
+      item.categoryLabel ||
+      (item.type === "income"
+        ? "Kas Masuk"
+        : item.type === "expense"
+        ? "Kas Keluar"
+        : "Non-Kas");
+
+    const refId = item.refId || `#${idx + 1}`;
+
     const bucket: ProofBucket =
       item.proofBucket ||
-      (item.type === "income" ? "rental-proofs" : "expense-proofs");
+      (item.type === "expense" ? "expense-proofs" : "rental-proofs");
     const urlMap = bucket === "rental-proofs" ? rentalUrlMap : expenseUrlMap;
     const proofs = normalizeProofAttachments(item.proofs, bucket);
     const resolvedUrls = proofs
       .map((p) => ({ proof: p, url: urlMap[p.path] || "" }))
       .filter((x) => Boolean(x.url));
 
-    resolvedUrls.forEach((x, pIdx) => {
-      proofAttachmentRows.push({
-        rowNo: idx + 1,
-        dateStr: item.dateStr,
-        branchName: item.branchName,
-        typeLabel: item.type === "income" ? "Pemasukan (Sewa)" : "Pengeluaran",
-        title: item.title,
-        proofIndex: pIdx + 1,
-        totalProofs: resolvedUrls.length,
-        fileName: x.proof.name,
-        signedUrl: x.url,
-      });
-    });
+    registerProofRows(
+      refId,
+      item.dateStr,
+      item.branchName,
+      typeLabel,
+      item.title,
+      resolvedUrls
+    );
 
     const firstUrl = resolvedUrls[0]?.url;
     const proofCell: ExcelCell =
@@ -1361,21 +2450,19 @@ export async function exportCashflowToExcel(options: {
             hyperlink: firstUrl,
           }
         : {
-            value: `Buka Bukti 1 (Total ${resolvedUrls.length} — lihat sheet Lampiran Bukti)`,
+            value: `Buka Bukti 1 (Total ${resolvedUrls.length} — lihat Lampiran Bukti)`,
             styleId: linkStyle,
             hyperlink: firstUrl,
           };
 
-    rows.push({
+    cashbookRows.push({
       height: 22,
       cells: [
         { value: idx + 1, type: "Number", styleId: centerStyle },
         { value: item.dateStr, styleId: centerStyle },
+        { value: refId, styleId: centerStyle },
         { value: item.branchName, styleId: cellStyle },
-        {
-          value: item.type === "income" ? "Pemasukan (Sewa)" : "Pengeluaran",
-          styleId: centerStyle,
-        },
+        { value: typeLabel, styleId: centerStyle },
         { value: item.title, styleId: cellStyle },
         { value: item.subtitle, styleId: cellStyle },
         {
@@ -1384,7 +2471,8 @@ export async function exportCashflowToExcel(options: {
           styleId: currStyle,
         },
         {
-          value: item.type === "expense" ? Number(item.amount) || 0 : 0,
+          value:
+            item.type === "expense" ? Math.max(0, Number(item.amount) || 0) : 0,
           type: "Number",
           styleId: currStyle,
         },
@@ -1398,10 +2486,10 @@ export async function exportCashflowToExcel(options: {
     });
   });
 
-  rows.push({
+  cashbookRows.push({
     height: 25,
     cells: [
-      { value: "TOTAL ARUS KAS", styleId: "TotalLabel", mergeAcross: 5 },
+      { value: "TOTAL ARUS KAS PERIODE", styleId: "TotalLabel", mergeAcross: 6 },
       { value: totalIncome, type: "Number", styleId: "TotalCurrency" },
       { value: totalExpense, type: "Number", styleId: "TotalCurrency" },
       {
@@ -1413,18 +2501,730 @@ export async function exportCashflowToExcel(options: {
     ],
   });
 
-  const sheetsToBuild: ExcelWorksheet[] = [
-    {
-      name: "Buku Kas & Arus Kas",
-      columnWidths: [36, 95, 115, 120, 185, 195, 120, 120, 130, 205],
-      rows,
-    },
-  ];
+  sheetsToBuild.push({
+    name: "Buku Kas",
+    columnWidths: [36, 95, 96, 125, 130, 185, 210, 115, 115, 125, 195],
+    rows: cashbookRows,
+  });
 
+  // =========================================================================
+  // SHEET 4: DETAIL TRANSAKSI SEWA (FOKUS AUDIT AKUNTANSI)
+  // =========================================================================
+  if (rentals.length > 0) {
+    const detailTxHeaders = [
+      "No",
+      "Ref ID",
+      "Tgl Sewa",
+      "Cabang",
+      "Pelanggan",
+      "Unit iPhone",
+      "Harga Normal (Rp)",
+      "Diskon (Rp)",
+      "Status Promo",
+      "Harga Setelah Diskon (Rp)",
+      "DP Awal (Rp)",
+      "Pelunasan (Rp)",
+      "Sisa Sewa (Rp)",
+      "Denda Ditetapkan (Rp)",
+      "Denda Dibayar (Rp)",
+      "Refund Aktual (Rp)",
+      "Status Sewa",
+      "Status Bayar",
+    ];
+
+    const detailTxRows: ExcelWorksheet["rows"] = [
+      {
+        height: 28,
+        cells: [
+          {
+            value: `DETAIL TRANSAKSI SEWA (${filterLabel} — ${periodLabel})`,
+            styleId: "Title",
+            mergeAcross: 17,
+          },
+        ],
+      },
+      {
+        height: 19,
+        cells: [
+          {
+            value: `Total: ${scopedRentals.length} transaksi terkait periode ini  •  DP Awal + Pelunasan = Total Pembayaran Sewa Diterima`,
+            styleId: "Subtitle",
+            mergeAcross: 17,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 28,
+        cells: detailTxHeaders.map((h) => ({ value: h, styleId: "Header" })),
+      },
+    ];
+
+    let dtNormal = 0;
+    let dtDiskon = 0;
+    let dtDiskonCount = 0;
+    let dtDeal = 0;
+    let dtDpAwal = 0;
+    let dtPelunasan = 0;
+    let dtSisa = 0;
+    let dtDendaTetap = 0;
+    let dtDendaBayar = 0;
+    let dtRefund = 0;
+
+    if (scopedRentals.length === 0) {
+      detailTxRows.push({
+        height: 22,
+        cells: [
+          {
+            value: "Tidak ada transaksi sewa pada filter cabang & periode ini.",
+            styleId: "CellCenter",
+            mergeAcross: 17,
+          },
+        ],
+      });
+    } else {
+      scopedRentals.forEach((r, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+        const fin = computeRentalExcelFinancials(r);
+        const { dpAwal, pelunasan } = splitDpAndPelunasan(r);
+        const branchName =
+          branchNameById.get(r.branch_id) ||
+          r.branches?.nama_cabang ||
+          "-";
+        const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+          0,
+          10
+        );
+
+        if (!fin.isCancelled) {
+          dtNormal += fin.hargaNormalVal;
+          dtDiskon += fin.diskonVal;
+          if (fin.diskonVal > 0) dtDiskonCount += 1;
+          dtDeal += fin.totalVal;
+          dtDpAwal += dpAwal;
+          dtPelunasan += pelunasan;
+          dtSisa += fin.sisaVal;
+        }
+        dtDendaTetap += fin.fineAmount;
+        dtDendaBayar += fin.paidFineVal;
+        dtRefund += fin.refundDitransferVal;
+
+        detailTxRows.push({
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number", styleId: centerStyle },
+            { value: formatRefId("TRX", r.id), styleId: centerStyle },
+            { value: txDate, styleId: centerStyle },
+            { value: branchName, styleId: cellStyle },
+            { value: r.customers?.nama || "-", styleId: cellStyle },
+            { value: r.iphones?.nama_unit || "-", styleId: cellStyle },
+            { value: fin.hargaNormalVal, type: "Number", styleId: currStyle },
+            { value: fin.diskonVal, type: "Number", styleId: currStyle },
+            { value: fin.promoStatusLabel, styleId: centerStyle },
+            { value: fin.totalVal, type: "Number", styleId: currStyle },
+            { value: dpAwal, type: "Number", styleId: currStyle },
+            { value: pelunasan, type: "Number", styleId: currStyle },
+            { value: fin.sisaVal, type: "Number", styleId: currStyle },
+            { value: fin.fineAmount, type: "Number", styleId: currStyle },
+            { value: fin.paidFineVal, type: "Number", styleId: currStyle },
+            { value: fin.refundDitransferVal, type: "Number", styleId: currStyle },
+            { value: formatRentalStatusLabel(r.status_sewa), styleId: centerStyle },
+            {
+              value: formatPaymentStatusLabel(r.status_pembayaran),
+              styleId: centerStyle,
+            },
+          ],
+        });
+      });
+
+      detailTxRows.push({
+        height: 24,
+        cells: [
+          {
+            value: "TOTAL TRANSAKSI (NON-BATAL + DENDA & REFUND)",
+            styleId: "TotalLabel",
+            mergeAcross: 5,
+          },
+          { value: dtNormal, type: "Number", styleId: "TotalCurrency" },
+          { value: dtDiskon, type: "Number", styleId: "TotalCurrency" },
+          { value: `${dtDiskonCount} Diskon`, styleId: "TotalNumber" },
+          { value: dtDeal, type: "Number", styleId: "TotalCurrency" },
+          { value: dtDpAwal, type: "Number", styleId: "TotalCurrency" },
+          { value: dtPelunasan, type: "Number", styleId: "TotalCurrency" },
+          { value: dtSisa, type: "Number", styleId: "TotalCurrency" },
+          { value: dtDendaTetap, type: "Number", styleId: "TotalCurrency" },
+          { value: dtDendaBayar, type: "Number", styleId: "TotalCurrency" },
+          { value: dtRefund, type: "Number", styleId: "TotalCurrency" },
+          { value: "", styleId: "TotalLabel", mergeAcross: 1 },
+        ],
+      });
+    }
+
+    sheetsToBuild.push({
+      name: "Detail Transaksi",
+      columnWidths: [
+        36, 96, 92, 125, 135, 130, 120, 105, 92, 125, 110, 110, 110, 110, 110,
+        110, 100, 95,
+      ],
+      rows: detailTxRows,
+    });
+  }
+
+  // =========================================================================
+  // SHEET 5: DETAIL PENGELUARAN OPERASIONAL (+ REKAP PER KATEGORI)
+  // =========================================================================
+  if (analytics) {
+    const expRows: ExcelWorksheet["rows"] = [
+      {
+        height: 28,
+        cells: [
+          {
+            value: `DETAIL PENGELUARAN OPERASIONAL (${filterLabel} — ${periodLabel})`,
+            styleId: "Title",
+            mergeAcross: 8,
+          },
+        ],
+      },
+      {
+        height: 19,
+        cells: [
+          {
+            value: `Total Catatan: ${filteredExpenses.length} pengeluaran  •  Total Nominal: Rp ${analytics.totalPengeluaran.toLocaleString("id-ID")}`,
+            styleId: "Subtitle",
+            mergeAcross: 8,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 22,
+        cells: [
+          {
+            value: "1. REKAP PENGELUARAN PER KATEGORI",
+            styleId: "SectionHeader",
+            mergeAcross: 8,
+          },
+        ],
+      },
+      {
+        height: 24,
+        cells: [
+          { value: "No", styleId: "Header" },
+          { value: "Kategori Pengeluaran", styleId: "Header", mergeAcross: 3 },
+          { value: "Jumlah Catatan", styleId: "Header" },
+          { value: "Total Nominal (Rp)", styleId: "Header" },
+          { value: "Porsi (%)", styleId: "Header" },
+          { value: "Keterangan", styleId: "Header" },
+        ],
+      },
+    ];
+
+    if (analytics.expenseCategories.length === 0) {
+      expRows.push({
+        height: 21,
+        cells: [
+          {
+            value: "Belum ada pengeluaran operasional pada periode ini.",
+            styleId: "CellCenter",
+            mergeAcross: 8,
+          },
+        ],
+      });
+    } else {
+      analytics.expenseCategories.forEach((cat, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+        expRows.push({
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number", styleId: centerStyle },
+            { value: cat.kategori, styleId: cellStyle, mergeAcross: 3 },
+            { value: cat.jumlah, type: "Number", styleId: centerStyle },
+            { value: cat.nominal, type: "Number", styleId: currStyle },
+            { value: `${cat.persen}%`, styleId: centerStyle },
+            {
+              value: `${cat.jumlah} transaksi pengeluaran`,
+              styleId: cellStyle,
+            },
+          ],
+        });
+      });
+
+      expRows.push({
+        height: 24,
+        cells: [
+          { value: "TOTAL PENGELUARAN", styleId: "TotalLabel", mergeAcross: 4 },
+          {
+            value: filteredExpenses.length,
+            type: "Number",
+            styleId: "TotalNumber",
+          },
+          {
+            value: analytics.totalPengeluaran,
+            type: "Number",
+            styleId: "TotalCurrency",
+          },
+          { value: "100%", styleId: "TotalNumber" },
+          { value: "", styleId: "TotalLabel" },
+        ],
+      });
+    }
+
+    expRows.push({ height: 14, cells: [{ value: "" }] });
+    expRows.push({
+      height: 22,
+      cells: [
+        {
+          value: "2. RINCIAN SELURUH PENGELUARAN OPERASIONAL",
+          styleId: "SectionHeader",
+          mergeAcross: 8,
+        },
+      ],
+    });
+    expRows.push({
+      height: 26,
+      cells: [
+        { value: "No", styleId: "Header" },
+        { value: "Ref ID", styleId: "Header" },
+        { value: "Tanggal", styleId: "Header" },
+        { value: "Cabang", styleId: "Header" },
+        { value: "Kategori", styleId: "Header" },
+        { value: "Keterangan / Deskripsi", styleId: "Header" },
+        { value: "Nominal (Rp)", styleId: "Header" },
+        { value: "Nama File Bukti", styleId: "Header" },
+        { value: "Tautan Bukti (Link 7 Hari)", styleId: "Header" },
+      ],
+    });
+
+    if (filteredExpenses.length === 0) {
+      expRows.push({
+        height: 21,
+        cells: [
+          {
+            value: "Belum ada catatan pengeluaran pada filter ini.",
+            styleId: "CellCenter",
+            mergeAcross: 8,
+          },
+        ],
+      });
+    } else {
+      const sortedExpenses = [...filteredExpenses].sort((a, b) =>
+        (b.tanggal || "").localeCompare(a.tanggal || "")
+      );
+      let expTotal = 0;
+
+      sortedExpenses.forEach((e, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+        const linkStyle = isAlt ? "LinkAlt" : "Link";
+
+        const nominal = Math.max(0, Number(e.nominal) || 0);
+        expTotal += nominal;
+        const branchName =
+          branchNameById.get(e.branch_id) ||
+          e.branches?.nama_cabang ||
+          "-";
+        const refId = formatRefId("EXP", e.id);
+        const proofs = normalizeProofAttachments(
+          e.bukti_pengeluaran,
+          "expense-proofs"
+        );
+        const resolvedUrls = proofs
+          .map((p) => ({ proof: p, url: expenseUrlMap[p.path] || "" }))
+          .filter((x) => Boolean(x.url));
+
+        const expKategori = extractExpenseCategory(e.keterangan);
+        registerProofRows(
+          refId,
+          (e.tanggal || "").slice(0, 10),
+          branchName,
+          "Pengeluaran",
+          expKategori,
+          resolvedUrls
+        );
+
+        const fileNamesStr =
+          proofs.length > 0 ? proofs.map((p) => p.name).join(", ") : "-";
+        const firstUrl = resolvedUrls[0]?.url;
+        const proofCell: ExcelCell =
+          resolvedUrls.length === 0
+            ? { value: "-", styleId: centerStyle }
+            : resolvedUrls.length === 1
+            ? {
+                value: "Buka Bukti (1 Gambar)",
+                styleId: linkStyle,
+                hyperlink: firstUrl,
+              }
+            : {
+                value: `Buka Bukti 1 (Total ${resolvedUrls.length} — lihat Lampiran Bukti)`,
+                styleId: linkStyle,
+                hyperlink: firstUrl,
+              };
+
+        expRows.push({
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number", styleId: centerStyle },
+            { value: refId, styleId: centerStyle },
+            { value: (e.tanggal || "-").slice(0, 10), styleId: centerStyle },
+            { value: branchName, styleId: cellStyle },
+            { value: expKategori, styleId: cellStyle },
+            { value: e.keterangan || "-", styleId: cellStyle },
+            { value: nominal, type: "Number", styleId: currStyle },
+            { value: fileNamesStr, styleId: cellStyle },
+            proofCell,
+          ],
+        });
+      });
+
+      expRows.push({
+        height: 24,
+        cells: [
+          {
+            value: "TOTAL PENGELUARAN OPERASIONAL",
+            styleId: "TotalLabel",
+            mergeAcross: 5,
+          },
+          { value: expTotal, type: "Number", styleId: "TotalCurrency" },
+          { value: "", styleId: "TotalLabel", mergeAcross: 1 },
+        ],
+      });
+    }
+
+    sheetsToBuild.push({
+      name: "Detail Pengeluaran",
+      columnWidths: [36, 96, 92, 125, 135, 225, 120, 165, 195],
+      rows: expRows,
+    });
+  }
+
+  // =========================================================================
+  // SHEET 6: PIUTANG AKTIF & KEWAJIBAN REFUND (SNAPSHOT LINTAS PERIODE)
+  // =========================================================================
+  if (rentals.length > 0) {
+    const receivablesList = branchRentals
+      .map((r) => {
+        const sisaSewa = getRentalRemainingReceivable(r);
+        const { fineAmount } = extractRentalFine(r);
+        const history = normalizePaymentHistory(r.riwayat_pembayaran);
+        const hasPenetapanDendaEvent = history.some(
+          (ev) => ev.tipe === "penetapan_denda"
+        );
+        const isLegacyFinishedFine =
+          fineAmount > 0 &&
+          !(Number(r.denda) > 0) &&
+          !hasPenetapanDendaEvent &&
+          r.status_sewa === "selesai";
+        const sisaDenda =
+          r.status_sewa === "dibatalkan" || isLegacyFinishedFine
+            ? 0
+            : getRemainingFineReceivable(r);
+        const totalPiutang = sisaSewa + sisaDenda;
+        return { r, sisaSewa, sisaDenda, totalPiutang };
+      })
+      .filter((item) => item.totalPiutang > 0);
+
+    const cancelRefundList = branchRentals
+      .filter((r) => r.status_sewa === "dibatalkan")
+      .map((r) => {
+        const breakdown = getRentalCancellationBreakdown(r);
+        const history = normalizePaymentHistory(r.riwayat_pembayaran);
+        const hasCancelPotonganEvent = history.some(
+          (ev) => ev.tipe === "potongan_pembatalan"
+        );
+        const legacyCancelWithoutEvent =
+          !hasCancelPotonganEvent && breakdown.paidAmount > 0;
+        const refState = getRemainingCancelRefund(r);
+        const sudahTransfer = legacyCancelWithoutEvent
+          ? breakdown.refundAmount
+          : refState.sudahDirefund;
+        const sisaTransfer = legacyCancelWithoutEvent
+          ? 0
+          : refState.sisaRefund;
+        return {
+          r,
+          paidAmount: breakdown.paidAmount,
+          retainedFee: breakdown.retainedFee,
+          hakRefund: breakdown.refundAmount,
+          sudahTransfer,
+          sisaTransfer,
+          legacyCancelWithoutEvent,
+        };
+      })
+      .filter((item) => item.paidAmount > 0 || item.hakRefund > 0);
+
+    const prRows: ExcelWorksheet["rows"] = [
+      {
+        height: 28,
+        cells: [
+          {
+            value: `POSISI PIUTANG AKTIF & KEWAJIBAN REFUND (${filterLabel})`,
+            styleId: "Title",
+            mergeAcross: 12,
+          },
+        ],
+      },
+      {
+        height: 19,
+        cells: [
+          {
+            value: `Snapshot Lintas Periode per ${exportedAt}  •  ${receivablesList.length} piutang aktif  •  ${cancelRefundList.filter((x) => x.sisaTransfer > 0).length} refund menunggu transfer`,
+            styleId: "Subtitle",
+            mergeAcross: 12,
+          },
+        ],
+      },
+      { height: 8, cells: [{ value: "" }] },
+      {
+        height: 22,
+        cells: [
+          {
+            value: "1. DAFTAR PIUTANG AKTIF BELUM LUNAS (SEWA & DENDA)",
+            styleId: "SectionHeader",
+            mergeAcross: 12,
+          },
+        ],
+      },
+      {
+        height: 26,
+        cells: [
+          { value: "No", styleId: "Header" },
+          { value: "Ref ID", styleId: "Header" },
+          { value: "Cabang", styleId: "Header" },
+          { value: "Pelanggan", styleId: "Header" },
+          { value: "No. WhatsApp", styleId: "Header" },
+          { value: "Unit iPhone", styleId: "Header" },
+          { value: "Tgl Sewa", styleId: "Header" },
+          { value: "Total Sewa (Rp)", styleId: "Header" },
+          { value: "Sudah Dibayar (Rp)", styleId: "Header" },
+          { value: "Sisa Piutang Sewa (Rp)", styleId: "Header" },
+          { value: "Piutang Denda (Rp)", styleId: "Header" },
+          { value: "Total Piutang (Rp)", styleId: "Header" },
+          { value: "Status Sewa", styleId: "Header" },
+        ],
+      },
+    ];
+
+    if (receivablesList.length === 0) {
+      prRows.push({
+        height: 21,
+        cells: [
+          {
+            value: "Tidak ada piutang aktif yang belum dibayar.",
+            styleId: "CellCenter",
+            mergeAcross: 12,
+          },
+        ],
+      });
+    } else {
+      let totSewa = 0;
+      let totPaid = 0;
+      let totSisaSewa = 0;
+      let totSisaDenda = 0;
+      let totPiutang = 0;
+
+      receivablesList.forEach(({ r, sisaSewa, sisaDenda, totalPiutang }, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+        const totalVal = Math.max(0, Number(r.total_bayar) || 0);
+        const dpVal = Math.max(0, Number(r.dp) || 0);
+        const branchName =
+          branchNameById.get(r.branch_id) ||
+          r.branches?.nama_cabang ||
+          "-";
+        const txDate = (r.tanggal_pengambilan || r.created_at.slice(0, 10)).slice(
+          0,
+          10
+        );
+
+        totSewa += totalVal;
+        totPaid += dpVal;
+        totSisaSewa += sisaSewa;
+        totSisaDenda += sisaDenda;
+        totPiutang += totalPiutang;
+
+        prRows.push({
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number", styleId: centerStyle },
+            { value: formatRefId("TRX", r.id), styleId: centerStyle },
+            { value: branchName, styleId: cellStyle },
+            { value: r.customers?.nama || "-", styleId: cellStyle },
+            { value: r.customers?.no_whatsapp || "-", styleId: cellStyle },
+            { value: r.iphones?.nama_unit || "-", styleId: cellStyle },
+            { value: txDate, styleId: centerStyle },
+            { value: totalVal, type: "Number", styleId: currStyle },
+            { value: dpVal, type: "Number", styleId: currStyle },
+            { value: sisaSewa, type: "Number", styleId: currStyle },
+            { value: sisaDenda, type: "Number", styleId: currStyle },
+            { value: totalPiutang, type: "Number", styleId: currStyle },
+            { value: formatRentalStatusLabel(r.status_sewa), styleId: centerStyle },
+          ],
+        });
+      });
+
+      prRows.push({
+        height: 24,
+        cells: [
+          {
+            value: "TOTAL PIUTANG AKTIF BELUM DIBAYAR",
+            styleId: "TotalLabel",
+            mergeAcross: 6,
+          },
+          { value: totSewa, type: "Number", styleId: "TotalCurrency" },
+          { value: totPaid, type: "Number", styleId: "TotalCurrency" },
+          { value: totSisaSewa, type: "Number", styleId: "TotalCurrency" },
+          { value: totSisaDenda, type: "Number", styleId: "TotalCurrency" },
+          { value: totPiutang, type: "Number", styleId: "TotalCurrency" },
+          { value: "", styleId: "TotalLabel" },
+        ],
+      });
+    }
+
+    prRows.push({ height: 14, cells: [{ value: "" }] });
+    prRows.push({
+      height: 22,
+      cells: [
+        {
+          value: "2. DAFTAR PEMBATALAN & KEWAJIBAN REFUND",
+          styleId: "SectionHeader",
+          mergeAcross: 12,
+        },
+      ],
+    });
+    prRows.push({
+      height: 26,
+      cells: [
+        { value: "No", styleId: "Header" },
+        { value: "Ref ID", styleId: "Header" },
+        { value: "Cabang", styleId: "Header" },
+        { value: "Pelanggan", styleId: "Header" },
+        { value: "No. WhatsApp", styleId: "Header" },
+        { value: "Unit iPhone", styleId: "Header" },
+        { value: "Tgl Sewa", styleId: "Header" },
+        { value: "Uang Masuk (Rp)", styleId: "Header" },
+        { value: "Potongan 25% (Rp)", styleId: "Header" },
+        { value: "Hak Refund (Rp)", styleId: "Header" },
+        { value: "Sudah Ditransfer (Rp)", styleId: "Header" },
+        { value: "Sisa Wajib Transfer (Rp)", styleId: "Header" },
+        { value: "Status Penyelesaian", styleId: "Header" },
+      ],
+    });
+
+    if (cancelRefundList.length === 0) {
+      prRows.push({
+        height: 21,
+        cells: [
+          {
+            value: "Tidak ada data pembatalan yang memiliki kewajiban refund.",
+            styleId: "CellCenter",
+            mergeAcross: 12,
+          },
+        ],
+      });
+    } else {
+      let totMasuk = 0;
+      let totPot = 0;
+      let totHak = 0;
+      let totDone = 0;
+      let totSisa = 0;
+
+      cancelRefundList.forEach((item, idx) => {
+        const isAlt = idx % 2 === 1;
+        const cellStyle = isAlt ? "CellAlt" : "Cell";
+        const centerStyle = isAlt ? "CellCenterAlt" : "CellCenter";
+        const currStyle = isAlt ? "CurrencyAlt" : "Currency";
+
+        const branchName =
+          branchNameById.get(item.r.branch_id) ||
+          item.r.branches?.nama_cabang ||
+          "-";
+        const txDate = (
+          item.r.tanggal_pengambilan || item.r.created_at.slice(0, 10)
+        ).slice(0, 10);
+
+        totMasuk += item.paidAmount;
+        totPot += item.retainedFee;
+        totHak += item.hakRefund;
+        totDone += item.sudahTransfer;
+        totSisa += item.sisaTransfer;
+
+        const statusLabel =
+          item.hakRefund <= 0
+            ? "Tanpa Refund"
+            : item.sisaTransfer <= 0
+            ? item.legacyCancelWithoutEvent
+              ? "Selesai (Data Lama)"
+              : "Refund Lunas"
+            : item.sudahTransfer > 0
+            ? "Refund Sebagian"
+            : "Menunggu Transfer";
+
+        prRows.push({
+          height: 21,
+          cells: [
+            { value: idx + 1, type: "Number", styleId: centerStyle },
+            { value: formatRefId("TRX", item.r.id), styleId: centerStyle },
+            { value: branchName, styleId: cellStyle },
+            { value: item.r.customers?.nama || "-", styleId: cellStyle },
+            { value: item.r.customers?.no_whatsapp || "-", styleId: cellStyle },
+            { value: item.r.iphones?.nama_unit || "-", styleId: cellStyle },
+            { value: txDate, styleId: centerStyle },
+            { value: item.paidAmount, type: "Number", styleId: currStyle },
+            { value: item.retainedFee, type: "Number", styleId: currStyle },
+            { value: item.hakRefund, type: "Number", styleId: currStyle },
+            { value: item.sudahTransfer, type: "Number", styleId: currStyle },
+            { value: item.sisaTransfer, type: "Number", styleId: currStyle },
+            { value: statusLabel, styleId: centerStyle },
+          ],
+        });
+      });
+
+      prRows.push({
+        height: 24,
+        cells: [
+          {
+            value: "TOTAL PEMBATALAN & KEWAJIBAN REFUND",
+            styleId: "TotalLabel",
+            mergeAcross: 6,
+          },
+          { value: totMasuk, type: "Number", styleId: "TotalCurrency" },
+          { value: totPot, type: "Number", styleId: "TotalCurrency" },
+          { value: totHak, type: "Number", styleId: "TotalCurrency" },
+          { value: totDone, type: "Number", styleId: "TotalCurrency" },
+          { value: totSisa, type: "Number", styleId: "TotalCurrency" },
+          { value: "", styleId: "TotalLabel" },
+        ],
+      });
+    }
+
+    sheetsToBuild.push({
+      name: "Piutang & Refund",
+      columnWidths: [
+        36, 96, 125, 135, 115, 125, 92, 115, 115, 115, 115, 120, 125,
+      ],
+      rows: prRows,
+    });
+  }
+
+  // =========================================================================
+  // SHEET 7 (OTOMATIS): LAMPIRAN LINK BUKTI TRANSAKSI & PENGELUARAN
+  // =========================================================================
   if (proofAttachmentRows.length > 0) {
     const proofHeaders = [
       "No",
-      "No. Baris",
+      "Ref ID",
       "Tanggal",
       "Cabang",
       "Tipe",
@@ -1469,7 +3269,7 @@ export async function exportCashflowToExcel(options: {
           height: 21,
           cells: [
             { value: idx + 1, type: "Number" as const, styleId: centerStyle },
-            { value: `#${row.rowNo}`, styleId: centerStyle },
+            { value: row.refId, styleId: centerStyle },
             { value: row.dateStr, styleId: centerStyle },
             { value: row.branchName, styleId: cellStyle },
             { value: row.typeLabel, styleId: centerStyle },
@@ -1496,7 +3296,7 @@ export async function exportCashflowToExcel(options: {
 
     sheetsToBuild.push({
       name: "Lampiran Bukti",
-      columnWidths: [36, 75, 95, 115, 120, 185, 75, 160, 135, 290],
+      columnWidths: [36, 96, 95, 120, 120, 185, 75, 160, 135, 290],
       rows: proofSheetRows,
     });
   }
